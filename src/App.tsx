@@ -45,7 +45,11 @@ async function apiUploadMedia(workspaceId: string, listingId: string, file: File
 function App() {
   const [session, setSession] = useState<AuthState | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
-  const [officeId, setOfficeId] = useState(offices[0].id)
+  const [officeId, setOfficeIdState] = useState(() => readStored('burkut-demo-workspace', offices[0].id))
+  const setOfficeId = (id: string) => {
+    setOfficeIdState(id)
+    try { localStorage.setItem('burkut-demo-workspace', JSON.stringify(id)) } catch { /* Seçim kalıcı olmasa da uygulama çalışır. */ }
+  }
   const [view, setView] = useState<View>('portfolio')
   const [query, setQuery] = useState('')
   const [submittedQuery, setSubmittedQuery] = useState('')
@@ -73,7 +77,11 @@ function App() {
   const [officeOpen, setOfficeOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [simulatedEvents, setSimulatedEvents] = useState<Record<string, ShareEvent[]>>({})
+  // Sunucudan gelen ilanlar tek doğru kaynaktır. İlk yükleme tamamlanana kadar
+  // boş kalır; koddaki demo veri yalnızca sunucu ilk tohumlamasında kullanılır.
   const [manualListings, setManualListings] = useState<Record<string, Listing[]>>({})
+  const [reloadKey, setReloadKey] = useState(0)
+  const reloadWorkspace = () => setReloadKey((value) => value + 1)
   const [intakeOpen, setIntakeOpen] = useState(false)
   const [batchImportOpen, setBatchImportOpen] = useState(false)
   const [batchQueues, setBatchQueues] = useState<Record<string, ExportMessage[]>>(() => readStored('burkut-demo-import-queues', {}))
@@ -82,15 +90,22 @@ function App() {
   const [filterOpen, setFilterOpen] = useState(false)
   const workspaceAccess = session?.workspaces.find((item) => item.id === officeId)
   const fixtureOffice = offices.find((item) => item.id === officeId)
-  const office: Office = fixtureOffice
-    ? { ...fixtureOffice, groups: Array.from(new Set([...fixtureOffice.groups, ...(workspaceAccess?.groups ?? [])])), groupCount: new Set([...fixtureOffice.groups, ...(workspaceAccess?.groups ?? [])]).size }
-    : workspaceAccess
-      ? { id: workspaceAccess.id, name: workspaceAccess.display_name, initials: workspaceAccess.display_name.slice(0, 2).toLocaleUpperCase('tr-TR'), area: workspaceAccess.region, listings: [], groups: workspaceAccess.groups, groupCount: workspaceAccess.groups.length }
-      : offices[0]
+  const fixtureGroups = fixtureOffice?.groups ?? []
+  const office: Office = workspaceAccess
+    ? {
+        id: workspaceAccess.id,
+        name: workspaceAccess.display_name,
+        initials: workspaceAccess.display_name.slice(0, 2).toLocaleUpperCase('tr-TR'),
+        area: workspaceAccess.region,
+        listings: [],
+        groups: Array.from(new Set([...fixtureGroups, ...workspaceAccess.groups])),
+        groupCount: new Set([...fixtureGroups, ...workspaceAccess.groups]).size,
+      }
+    : { id: offices[0].id, name: offices[0].name, initials: offices[0].initials, area: offices[0].area, listings: [], groups: offices[0].groups, groupCount: offices[0].groups.length }
   const batchMessages = batchQueues[officeId] ?? []
   const setBatchMessages = (messages: ExportMessage[]) => setBatchQueues((queues) => ({ ...queues, [officeId]: messages }))
   const inviteToken = new URLSearchParams(window.location.search).get('invite')
-  const listings = [...office.listings, ...(manualListings[officeId] ?? [])].map((listing) => {
+  const listings = [...(manualListings[officeId] ?? [])].map((listing) => {
     const events = simulatedEvents[`${officeId}:${listing.id}`] ?? []
     if (!events.length) return listing
     const latest = events[0]
@@ -147,7 +162,7 @@ function App() {
       })
       .catch(() => { if (active) setNotice('Veri sunucusuna ulaşılamadı. Yerel API çalışıyor mu?') })
     return () => { active = false }
-  }, [officeId, session?.user.id])
+  }, [officeId, session?.user.id, reloadKey])
 
   const visibleListings = useMemo(() => {
     let items = listings.filter((item) => {
@@ -287,8 +302,35 @@ function App() {
       setBatchQueues((queues) => ({ ...queues, [officeId]: (queues[officeId] ?? []).map((item) => item.id === intakePrefill.id ? { ...item, status: 'imported', linkedListingId: savedListingId } : item) }))
       setIntakePrefill(null)
     }
+    reloadWorkspace()
     window.setTimeout(() => setNotice(''), 3600)
     return savedListingId || false
+  }
+  const updateListing = async (listingId: string, patch: Partial<Listing>, status?: Listing['status']) => {
+    const response = await fetch(`/api/workspaces/${officeId}/listings/${encodeURIComponent(listingId)}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ patch, status }),
+    })
+    const result = await response.json().catch(() => ({})) as { listing?: Listing; error?: string }
+    if (!response.ok || !result.listing) throw new Error(result.error ?? 'İlan güncellenemedi.')
+    setSelected((current) => current && current.id === listingId ? { ...current, ...result.listing } : current)
+    reloadWorkspace()
+    return result.listing
+  }
+  const changeListingStatus = async (listingId: string, status: Listing['status']) => {
+    const response = await fetch(`/api/workspaces/${officeId}/listings/${encodeURIComponent(listingId)}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
+    })
+    const result = await response.json().catch(() => ({})) as { listing?: Listing; error?: string }
+    if (!response.ok || !result.listing) throw new Error(result.error ?? 'Durum değiştirilemedi.')
+    setSelected((current) => current && current.id === listingId ? { ...current, status } : current)
+    reloadWorkspace()
+  }
+  const deleteListing = async (listingId: string) => {
+    const response = await fetch(`/api/workspaces/${officeId}/listings/${encodeURIComponent(listingId)}`, { method: 'DELETE' })
+    const result = await response.json().catch(() => ({})) as { error?: string }
+    if (!response.ok) throw new Error(result.error ?? 'İlan silinemedi.')
+    setSelected(null)
+    reloadWorkspace()
   }
   const deleteListingMedia = async (listingId: string, mediaId: string) => {
     try {
@@ -308,6 +350,7 @@ function App() {
         return next
       })
       setNotice('İlan medyası silindi')
+      reloadWorkspace()
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Medya silinemedi.') }
   }
   const logout = async () => {
@@ -418,7 +461,7 @@ function App() {
       {batchImportOpen && <WhatsAppExportReview groups={office.groups} listings={listings} messages={batchMessages} onMessagesChange={setBatchMessages} onClose={() => setBatchImportOpen(false)} onChoose={(message, group, suggestedListingId) => { setIntakePrefill({ ...message, group, suggestedListingId }); setIntakeOpen(true) }} onViewListing={(listing) => { setBatchImportOpen(false); setSelected(listing) }} />}
       {intakeOpen && <ListingIntake groups={office.groups} listings={listings} prefill={intakePrefill} onClose={() => { setIntakeOpen(false); setIntakePrefill(null) }} onSave={saveImportedListing} />}
       {workspaceCreateOpen && <WorkspaceCreate onClose={() => setWorkspaceCreateOpen(false)} onCreated={(next, id) => { setSession(next); setOfficeId(id); setWorkspaceCreateOpen(false); setView('portfolio'); setNotice('Çalışma alanı oluşturuldu') }} />}
-      {selected && <ListingDetail listing={selected} onClose={() => setSelected(null)} saved={savedIds.includes(selected.id)} onSave={() => toggleSaved(selected.id)} onDeleteMedia={(mediaId) => void deleteListingMedia(selected.id, mediaId)} />}
+      {selected && <ListingDetail listing={selected} onClose={() => setSelected(null)} saved={savedIds.includes(selected.id)} onSave={() => toggleSaved(selected.id)} onDeleteMedia={(mediaId) => void deleteListingMedia(selected.id, mediaId)} onUpdate={(patch, status) => updateListing(selected.id, patch, status)} onStatusChange={(status) => changeListingStatus(selected.id, status)} onDelete={() => deleteListing(selected.id)} />}
     </div>
   )
 }
@@ -582,6 +625,9 @@ type ListingDraft = { message: string; title: string; description: string; keepS
 function ListingIntake({ groups, listings, prefill, onClose, onSave }: { groups: string[]; listings: Listing[]; prefill: (ExportMessage & { group: string }) | null; onClose: () => void; onSave: (draft: ListingDraft, mediaFiles: File[], separateFromMatch: boolean) => Promise<string | false> }) {
   const [message, setMessage] = useState('')
   const [group, setGroup] = useState(groups[0] ?? '')
+  // Kaynak grup listesi boş bir ofiste danışman grup adını elle yazabilir.
+  const [customGroup, setCustomGroup] = useState('')
+  const effectiveGroup = groups.length ? group : customGroup.trim()
   const [poster, setPoster] = useState('')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -647,10 +693,18 @@ function ListingIntake({ groups, listings, prefill, onClose, onSave }: { groups:
     }
     const rental = /kiralık|kiraya/u.test(text.toLocaleLowerCase('tr-TR'))
     setType(rental ? 'Kiralık' : 'Satılık')
-    const known = [...listings.map((item) => item.district), ...listings.map((item) => item.neighborhood)].sort((a, b) => b.length - a.length)
-    const found = known.find((name) => text.toLocaleLowerCase('tr-TR').includes(name.toLocaleLowerCase('tr-TR')))
-    if (found && listings.some((item) => item.neighborhood === found)) setNeighborhood(found)
-    else if (found) setDistrict(found)
+    // İlçe ve mahalle tek aramada eşleşmeli: "Kağıthane Çağlayan" gibi bir
+    // metinde ilçeyi bulan kısa ad, mahalleyi bulmayı engellememeli.
+    const textLower = text.toLocaleLowerCase('tr-TR')
+    const contains = (name: string) => name.length > 2 && textLower.includes(name.toLocaleLowerCase('tr-TR'))
+    const neighborhoodMatch = [...listings.map((item) => item.neighborhood)].filter(Boolean).sort((a, b) => b.length - a.length).find(contains)
+    const districtMatch = [...listings.map((item) => item.district)].filter(Boolean).sort((a, b) => b.length - a.length).find(contains)
+    if (neighborhoodMatch) setNeighborhood(neighborhoodMatch)
+    if (districtMatch) setDistrict(districtMatch)
+    else if (neighborhoodMatch) {
+      const owner = listings.find((item) => item.neighborhood === neighborhoodMatch)
+      if (owner) setDistrict(owner.district)
+    }
     const firstLine = text.split(/\r?\n/u).map((line) => line.trim()).find((line) => line.length > 4 && !/\b(?:fiyat|tl|m²|m2|satılık|kiralık)\b/iu.test(line))
     if (firstLine) setTitle(firstLine.slice(0, 80))
     setParsed(true)
@@ -659,13 +713,13 @@ function ListingIntake({ groups, listings, prefill, onClose, onSave }: { groups:
     event.preventDefault()
     const amount = Number(price.replace(/\s/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.'))
     const sqm = Number(area)
-    if (!message.trim() || !district.trim() || !neighborhood.trim() || !rooms.trim() || !Number.isFinite(amount) || amount <= 0 || !Number.isFinite(sqm) || sqm <= 0 || !group || !poster.trim()) {
+    if (!message.trim() || !district.trim() || !neighborhood.trim() || !rooms.trim() || !Number.isFinite(amount) || amount <= 0 || !Number.isFinite(sqm) || sqm <= 0 || !effectiveGroup || !poster.trim()) {
       setError('Mesaj, ilçe, mahalle, fiyat, oda, m², kaynak grup ve paylaşan kişi alanları gerekli.'); return
     }
     const net = Number(netArea)
     setSaving(true)
     try {
-      const saved = await onSave({ message: message.trim(), title: title.trim(), description: description.trim(), keepSourceMessage, type, property, district: district.trim(), neighborhood: neighborhood.trim(), price: amount, rooms: rooms.trim(), area: sqm, netArea: Number.isFinite(net) && net > 0 ? net : undefined, floor: floor.trim(), features: features.split(',').map((item) => item.trim()).filter(Boolean), deed: deed.trim(), loan: loan.trim(), assessed: assessed.trim(), group, poster: poster.trim() }, mediaFiles, separateFromMatch)
+      const saved = await onSave({ message: message.trim(), title: title.trim(), description: description.trim(), keepSourceMessage, type, property, district: district.trim(), neighborhood: neighborhood.trim(), price: amount, rooms: rooms.trim(), area: sqm, netArea: Number.isFinite(net) && net > 0 ? net : undefined, floor: floor.trim(), features: features.split(',').map((item) => item.trim()).filter(Boolean), deed: deed.trim(), loan: loan.trim(), assessed: assessed.trim(), group: effectiveGroup, poster: poster.trim() }, mediaFiles, separateFromMatch)
       if (!saved) setError('Kayıt tamamlanmadı. Alanlarınızı korudum; bağlantıyı kontrol edip yeniden deneyin.')
     }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'İlan kaydedilemedi.') }
@@ -691,7 +745,9 @@ function ListingIntake({ groups, listings, prefill, onClose, onSave }: { groups:
         <label className="intake-field">Rayiç bedel<input value={assessed} onChange={(e) => setAssessed(e.target.value)} placeholder="İsteğe bağlı" /></label>
         <label className="intake-field">Özellikler<input value={features} onChange={(e) => setFeatures(e.target.value)} placeholder="Virgülle ayırın" /></label>
         <label className="intake-field intake-description">İlan açıklaması<input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="İsterseniz temizleyip özetleyin" /></label>
-        <label className="intake-field">Kaynak grup<select value={group} onChange={(e) => setGroup(e.target.value)}>{groups.map((name) => <option key={name}>{name}</option>)}</select></label>
+        <label className="intake-field">Kaynak grup{groups.length
+          ? <select value={group} onChange={(e) => setGroup(e.target.value)}>{groups.map((name) => <option key={name}>{name}</option>)}</select>
+          : <input value={customGroup} onChange={(e) => setCustomGroup(e.target.value)} placeholder="Örn. Bornova Emlak Ağı" />}</label>
         <label className="intake-field">Paylaşan kişi<input value={poster} onChange={(e) => setPoster(e.target.value)} placeholder="Örn. Ece Y." /></label>
       </div>
       {duplicateCandidate && <div className="duplicate-review"><div><strong>Benzer ilan bulundu: {duplicateCandidate.title}</strong><span>{duplicateCandidate.neighborhood}, {duplicateCandidate.district} · {duplicateCandidate.rooms} · {duplicateCandidate.area} m² · {formatPrice(duplicateCandidate.price, duplicateCandidate.type)}</span><small>{duplicateCandidate.groups.join(' · ')} kaynaklarında {duplicateCandidate.posts} paylaşım. Kaydetmeden önce mesajdaki fiyat ve özellikleri karşılaştırın.</small></div><div className="duplicate-review-actions"><button type="button" className={!separateFromMatch ? 'selected' : ''} onClick={() => setSeparateFromMatch(false)}>Mevcut ilana bağla</button><button type="button" className={separateFromMatch ? 'selected separate' : ''} onClick={() => setSeparateFromMatch(true)}>Ayrı ilan aç</button></div></div>}
@@ -723,15 +779,71 @@ function GroupsView({ officeName, groupCount, sourceGroups, listings, repeatCoun
   </section>
 }
 
-function ListingDetail({ listing, onClose, saved, onSave, onDeleteMedia }: { listing: Listing; onClose: () => void; saved: boolean; onSave: () => void; onDeleteMedia: (mediaId: string) => void }) {
+const STATUS_LABELS: Record<NonNullable<Listing['status']>, string> = {
+  active: 'Aktif',
+  reserved: 'Rezerve',
+  sold: 'Satıldı',
+  rented: 'Kiralandı',
+  withdrawn: 'Çekildi',
+  archived: 'Arşivde',
+}
+
+function ListingDetail({ listing, onClose, saved, onSave, onDeleteMedia, onUpdate, onStatusChange, onDelete }: {
+  listing: Listing; onClose: () => void; saved: boolean; onSave: () => void
+  onDeleteMedia: (mediaId: string) => void
+  onUpdate: (patch: Partial<Listing>, status?: Listing['status']) => Promise<Listing>
+  onStatusChange: (status: Listing['status']) => Promise<void>
+  onDelete: () => Promise<void>
+}) {
   const [tab, setTab] = useState<'detay' | 'gecmis'>('detay')
   const [activeMediaId, setActiveMediaId] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [draft, setDraft] = useState({ title: listing.title, price: String(listing.price), rooms: listing.rooms, area: String(listing.area), netArea: listing.netArea ? String(listing.netArea) : '', floor: listing.floor ?? '', features: listing.features.join(', '), description: listing.description, deed: listing.deed ?? '', loan: listing.loan ?? '', assessed: listing.assessed ?? '' })
   const mediaItems = listing.media ?? []
   const activeMediaIndex = Math.max(0, mediaItems.findIndex((item) => item.id === activeMediaId))
   const activeMedia = mediaItems[activeMediaIndex]
+  const status = listing.status ?? 'active'
+  const beginEdit = () => {
+    setDraft({ title: listing.title, price: String(listing.price), rooms: listing.rooms, area: String(listing.area), netArea: listing.netArea ? String(listing.netArea) : '', floor: listing.floor ?? '', features: listing.features.join(', '), description: listing.description, deed: listing.deed ?? '', loan: listing.loan ?? '', assessed: listing.assessed ?? '' })
+    setError(''); setEditing(true)
+  }
+  const saveEdit = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true); setError('')
+    try {
+      await onUpdate({
+        title: draft.title, price: Number(draft.price), rooms: draft.rooms, area: Number(draft.area),
+        netArea: draft.netArea ? Number(draft.netArea) : undefined, floor: draft.floor,
+        features: draft.features.split(',').map((item) => item.trim()).filter(Boolean),
+        description: draft.description, deed: draft.deed, loan: draft.loan, assessed: draft.assessed,
+      }, status)
+      setEditing(false)
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'İlan güncellenemedi.') }
+    finally { setBusy(false) }
+  }
   return <div className="modal-backdrop" onClick={onClose}><section className="detail-modal" onClick={(e) => e.stopPropagation()}>
-    <div className="detail-topbar"><button className="back-button" onClick={onClose}><ArrowLeft size={16} /> Portföye dön</button><div><span className="listing-id">İLAN {listing.id}</span><button className={`detail-save ${saved ? 'saved' : ''}`} onClick={onSave}><Heart size={15} fill={saved ? 'currentColor' : 'none'} /> {saved ? 'Kaydedildi' : 'Kaydet'}</button><button className="close-button" onClick={onClose} aria-label="Kapat"><X size={19} /></button></div></div>
-    <div className="detail-layout"><div className="detail-main"><div className="detail-hero" style={{ backgroundImage: `url("${activeMedia?.type === 'image' ? activeMedia.url : listing.image}")` }}>{activeMedia?.type === 'video' ? <video className="detail-video" src={activeMedia.url} controls preload="metadata" /> : <div className="hero-shade" />}<span className="media-indicator"><span /> {activeMedia ? `${activeMedia.type === 'video' ? 'Video' : 'Fotoğraf'} · ${activeMediaIndex + 1} / ${mediaItems.length}` : 'Örnek görsel'}</span>{!activeMedia && <div className="hero-play"><span><Home size={18} /></span><small>Portföy görseli</small></div>}<div className="hero-caption"><span>{listing.type}</span><span>{listing.property}</span></div></div>{mediaItems.length > 0 && <div className="media-gallery">{mediaItems.map((item) => <div className={`media-gallery-item ${item.id === activeMedia?.id ? 'active' : ''}`} key={item.id}><button className="media-gallery-select" onClick={() => setActiveMediaId(item.id)} aria-label={`${item.type === 'video' ? 'Videoyu' : 'Fotoğrafı'} göster: ${item.name}`}>{item.type === 'image' ? <img src={item.url} alt="İlan medyası" /> : <span className="media-video-label">▶ Video</span>}<small>{item.name}</small></button><button className="media-gallery-delete" onClick={() => onDeleteMedia(item.id)} aria-label={`${item.name} medyasını sil`}><X size={13} /></button></div>)}</div>}<div className="detail-content"><div className="detail-location"><MapPin size={14} /> {listing.neighborhood}, {listing.district}, {listing.city}</div><h2>{listing.title}</h2><div className="detail-price-row"><strong>{formatPrice(listing.price, listing.type)}</strong><span><Clock3 size={13} /> Son görülme {listing.updated}</span></div><div className="detail-tabs"><button className={tab === 'detay' ? 'active' : ''} onClick={() => setTab('detay')}>İlan detayları</button><button className={tab === 'gecmis' ? 'active' : ''} onClick={() => setTab('gecmis')}>Paylaşım geçmişi <span>{listing.posts}</span></button></div>
+    <div className="detail-topbar"><button className="back-button" onClick={onClose}><ArrowLeft size={16} /> Portföye dön</button><div><span className="listing-id">İLAN {listing.id}</span><span className={`status-pill status-${status}`}>{STATUS_LABELS[status]}</span><button className={`detail-save ${saved ? 'saved' : ''}`} onClick={onSave}><Heart size={15} fill={saved ? 'currentColor' : 'none'} /> {saved ? 'Kaydedildi' : 'Kaydet'}</button><button className="close-button" onClick={onClose} aria-label="Kapat"><X size={19} /></button></div></div>
+    <div className="detail-layout"><div className="detail-main"><div className="detail-hero" style={{ backgroundImage: `url("${activeMedia?.type === 'image' ? activeMedia.url : listing.image}")` }}>{activeMedia?.type === 'video' ? <video className="detail-video" src={activeMedia.url} controls preload="metadata" /> : <div className="hero-shade" />}<span className="media-indicator"><span /> {activeMedia ? `${activeMedia.type === 'video' ? 'Video' : 'Fotoğraf'} · ${activeMediaIndex + 1} / ${mediaItems.length}` : 'Örnek görsel'}</span>{!activeMedia && <div className="hero-play"><span><Home size={18} /></span><small>Portföy görseli</small></div>}<div className="hero-caption"><span>{listing.type}</span><span>{listing.property}</span></div></div>{mediaItems.length > 0 && <div className="media-gallery">{mediaItems.map((item) => <div className={`media-gallery-item ${item.id === activeMedia?.id ? 'active' : ''}`} key={item.id}><button className="media-gallery-select" onClick={() => setActiveMediaId(item.id)} aria-label={`${item.type === 'video' ? 'Videoyu' : 'Fotoğrafı'} göster: ${item.name}`}>{item.type === 'image' ? <img src={item.url} alt="İlan medyası" /> : <span className="media-video-label">▶ Video</span>}<small>{item.name}</small></button><button className="media-gallery-delete" onClick={() => onDeleteMedia(item.id)} aria-label={`${item.name} medyasını sil`}><X size={13} /></button></div>)}</div>}{editing && <form className="listing-edit-form" onSubmit={(event) => void saveEdit(event)}>
+      <h3>İlanı düzenle</h3>
+      <div className="intake-fields-grid">
+        <label className="intake-field">Başlık<input required maxLength={400} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></label>
+        <label className="intake-field">Fiyat (TL)<input required inputMode="numeric" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} /></label>
+        <label className="intake-field">Oda<input required value={draft.rooms} onChange={(e) => setDraft({ ...draft, rooms: e.target.value })} /></label>
+        <label className="intake-field">Brüt alan (m²)<input required inputMode="numeric" value={draft.area} onChange={(e) => setDraft({ ...draft, area: e.target.value })} /></label>
+        <label className="intake-field">Net alan (m²)<input inputMode="numeric" value={draft.netArea} onChange={(e) => setDraft({ ...draft, netArea: e.target.value })} /></label>
+        <label className="intake-field">Kat<input value={draft.floor} onChange={(e) => setDraft({ ...draft, floor: e.target.value })} /></label>
+        <label className="intake-field">Tapu<select value={draft.deed} onChange={(e) => setDraft({ ...draft, deed: e.target.value })}><option value="">Belirtilmemiş</option><option>Kat mülkiyetli</option><option>Kat irtifaklı</option><option>Hisseli tapu</option><option>Arsa tapulu</option></select></label>
+        <label className="intake-field">Kredi<select value={draft.loan} onChange={(e) => setDraft({ ...draft, loan: e.target.value })}><option value="">Belirtilmemiş</option><option>Krediye uygun</option><option>Krediye uygun değil</option></select></label>
+        <label className="intake-field">Raiç bedeli<input value={draft.assessed} onChange={(e) => setDraft({ ...draft, assessed: e.target.value })} /></label>
+        <label className="intake-field intake-description">Özellikler<input value={draft.features} onChange={(e) => setDraft({ ...draft, features: e.target.value })} placeholder="Virgülle ayırın" /></label>
+        <label className="intake-field intake-description">Açıklama<textarea rows={3} maxLength={4000} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></label>
+      </div>
+      <p className="edit-hint">Emlak türü, konum ve ilan türü kimliğin parçasıdır; değiştirmek için yeni ilan açın.</p>
+      {error && <p className="intake-error">{error}</p>}
+      <div className="listing-edit-actions"><button type="button" onClick={() => setEditing(false)}>Vazgeç</button><button type="submit" disabled={busy}>{busy ? 'Kaydediliyor…' : 'Değişiklikleri kaydet'}</button></div>
+    </form>}<div className="detail-content"><div className="detail-location"><MapPin size={14} /> {listing.neighborhood}, {listing.district}, {listing.city}</div><h2>{listing.title}</h2><div className="detail-price-row"><strong>{formatPrice(listing.price, listing.type)}</strong><span><Clock3 size={13} /> Son görülme {listing.updated}</span></div><div className="detail-actions"><button onClick={beginEdit} disabled={editing}><Settings2 size={14} /> Düzenle</button><label className="status-control">Durum<select value={status} onChange={(event) => { setBusy(true); void onStatusChange(event.target.value as Listing['status']).then(() => setError('İlan durumu güncellendi')).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : 'Durum değiştirilemedi.')).finally(() => setBusy(false)) }} disabled={busy}>{(Object.keys(STATUS_LABELS) as Array<NonNullable<Listing['status']>>).map((value) => <option key={value} value={value}>{STATUS_LABELS[value]}</option>)}</select></label>{confirmDelete ? <span className="delete-confirm"><span>İlan silinsin mi?</span><button className="danger" onClick={() => { setBusy(true); void onDelete().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : 'İlan silinemedi.')).finally(() => setBusy(false)) }} disabled={busy}>Evet, sil</button><button onClick={() => setConfirmDelete(false)}>Vazgeç</button></span> : <button className="danger-ghost" onClick={() => setConfirmDelete(true)} disabled={busy}><X size={14} /> İlanı sil</button>}</div><div className="detail-tabs"><button className={tab === 'detay' ? 'active' : ''} onClick={() => setTab('detay')}>İlan detayları</button><button className={tab === 'gecmis' ? 'active' : ''} onClick={() => setTab('gecmis')}>Paylaşım geçmişi <span>{listing.posts}</span></button></div>
       {tab === 'detay' ? <><div className="spec-grid"><Spec label="Oda sayısı" value={listing.rooms} /><Spec label="Brüt alan" value={`${listing.area} m²`} /><Spec label="Net alan" value={listing.netArea ? `${listing.netArea} m²` : 'Belirtilmemiş'} /><Spec label="Bulunduğu kat" value={listing.floor ?? 'Belirtilmemiş'} /><Spec label="Bina yaşı" value={listing.buildingAge ?? 'Belirtilmemiş'} /><Spec label="Emlak türü" value={listing.property} /></div><div className="detail-section"><h3>İlan özellikleri</h3><div className="feature-list">{listing.features.map((item) => <span key={item}><Check size={13} /> {item}</span>)}</div></div><div className="detail-section finance-grid"><div><span>Tapu durumu</span><strong>{listing.deed ?? 'Belirtilmemiş'}</strong></div><div><span>Kredi durumu</span><strong className={listing.loan === 'Krediye uygun' ? 'eligible' : ''}>{listing.loan ?? 'Belirtilmemiş'}</strong></div><div><span>Raiç bedeli</span><strong>{listing.assessed ?? 'Belirtilmemiş'}</strong></div></div><div className="detail-section"><h3>İlan açıklaması</h3><p className="description">{listing.description}</p></div></> : <div className="timeline">{listing.history.map((event, index) => <div className="timeline-item" key={`${event.date}-${event.group}`}><div className="timeline-marker">{index === 0 ? <Sparkles size={13} /> : <MessageCircle size={13} />}</div><div className="timeline-main"><div className="timeline-heading"><strong>{event.label}</strong><span>{event.date}</span></div><div className="timeline-meta"><span><MessageCircle size={12} /> {event.group}</span><span><Users size={12} /> {event.person}</span></div></div><strong className="timeline-price">{event.value}</strong></div>)}</div>}</div></div>
       <aside className="detail-side"><div className="side-card source-card"><div className="side-card-heading"><div><span className="side-icon"><Layers2 size={16} /></span><span><strong>Kaynak bilgisi</strong><small>Birleştirilen paylaşımlar</small></span></div><span className="source-count">{listing.posts}</span></div><div className="side-card-body"><div className="poster-row"><span className="poster-avatar">{listing.posterInitials}</span><span><small>Son paylaşan</small><strong>{listing.poster}</strong></span><span className="poster-online" /></div><div className="source-separator" /><small className="source-list-label">İLANIN PAYLAŞILDIĞI GRUPLAR</small>{listing.groups.map((group, index) => <div className="source-group-row" key={group}><span className="source-group-icon"><MessageCircle size={13} /></span><span><strong>{group}</strong><small>{index === 0 ? '8 dk önce' : `${index + 1} saat önce`}</small></span><Check size={14} className="source-check" /></div>)}</div><div className="merged-note"><Layers2 size={14} /><span>Tekrarlanan {listing.posts} paylaşım bu ilanda birleşti</span></div></div><div className="side-card quick-card"><span className="quick-label">GÜNCEL FİYAT</span><strong>{formatPrice(listing.price, listing.type)}</strong><span>Son paylaşımda doğrulandı</span><button className="contact-button" onClick={() => navigator.clipboard?.writeText(`${listing.poster} · ${listing.groups[0]}`)}><MessageCircle size={15} /> Kaynağı kopyala</button></div><div className="side-tip"><Sparkles size={15} /><span>İlan bilgileri kaynak mesajlardan otomatik olarak derlenmiştir.</span></div></aside>
     </div>

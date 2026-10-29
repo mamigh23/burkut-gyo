@@ -1,5 +1,7 @@
 export type ListingMedia = { id: string; name: string; mimeType: string; type: 'image' | 'video'; url: string }
 
+export type ListingStatus = 'active' | 'reserved' | 'sold' | 'rented' | 'withdrawn' | 'archived'
+
 export type Listing = {
   id: string
   title: string
@@ -26,6 +28,7 @@ export type Listing = {
   image: string
   media?: ListingMedia[]
   tone: string
+  status?: ListingStatus
   description: string
   history: { date: string; label: string; value: string; group: string; person: string }[]
 }

@@ -43,8 +43,7 @@ export function matchesSavedSearch(search: SavedSearch, listing: Listing) {
     (parseNumber(search.areaMax) === null || listing.area <= (parseNumber(search.areaMax) ?? Infinity)) && (!search.loanOnly || listing.loan === 'Krediye uygun') && (!search.selectedGroup || listing.groups.includes(search.selectedGroup))
 }
 
-const HEADER_PATTERNS = [
-  /^\[(\d{1,2}[./]\d{1,2}[./]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AP]M)?)\]\s+(.+)$/iu,
+const HEADER_PATTERNS = [  /^\[(\d{1,2}[./]\d{1,2}[./]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AP]M)?)\]\s+(.+)$/iu,
   /^(\d{1,2}[./]\d{1,2}[./]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AP]M)?)\s+-\s+(.+)$/iu,
 ]
 

@@ -2,6 +2,7 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypt
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { openDatabase } from './store.mjs'
+import { seedFixtures } from './seed.mjs'
 
 const { db, mediaDirectory } = openDatabase()
 
@@ -12,6 +13,9 @@ export function closeDatabase() {
 const workspaces = [['istanbul', 'Bürküt GYO · İstanbul', 'İstanbul'], ['anadolu', 'Marmara Portföy', 'İstanbul Anadolu'], ['ankara', 'Ankara Merkez Emlak', 'Ankara']]
 const seedWorkspace = db.prepare('INSERT OR IGNORE INTO workspaces (id, display_name, region) VALUES (?, ?, ?)')
 for (const workspace of workspaces) seedWorkspace.run(...workspace)
+// Demo ilanları ilk kurulumda veritabanına yazılır; sunucu onları da
+// sıradan kayıt gibi döndürür, böylece düzenleme ve silme fixture'a takılmaz.
+seedFixtures(db)
 
 function send(res, status, data) {
   res.statusCode = status
@@ -28,6 +32,7 @@ async function readJson(req) {
     if (size > 1024 * 1024) throw new Error('İstek boyutu 1 MB sınırını aşıyor.')
     chunks.push(chunk)
   }
+  if (!chunks.length) throw new Error('İstek gövdesi gerekli.')
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
 }
 
@@ -58,6 +63,34 @@ function hasMediaSignature(mimeType, bytes) {
   if (mimeType === 'video/mp4' || mimeType === 'video/quicktime') return bytes.length >= 12 && bytes.toString('ascii', 4, 8) === 'ftyp'
   if (mimeType === 'video/webm') return bytes.length >= 4 && bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))
   return false
+}
+
+const LISTING_STATUSES = ['active', 'reserved', 'sold', 'rented', 'withdrawn', 'archived']
+
+// Düzenlemede izin verilen alanlar; kimlik ve geçmiş sunucuda korunur.
+const EDITABLE_LISTING_FIELDS = ['title', 'description', 'price', 'rooms', 'area', 'netArea', 'floor', 'features', 'deed', 'loan', 'assessed', 'property', 'poster']
+
+function applyListingEdit(existing, patch) {
+  const next = { ...existing }
+  for (const field of EDITABLE_LISTING_FIELDS) {
+    if (!(field in patch)) continue
+    if (field === 'price' || field === 'area' || field === 'netArea') {
+      const value = Number(patch[field])
+      if (!Number.isFinite(value) || value <= 0) throw new Error(`${field} geçerli bir sayı olmalı.`)
+      next[field] = value
+    } else if (field === 'features') {
+      if (!Array.isArray(patch.features)) throw new Error('Özellikler liste olmalı.')
+      next.features = patch.features.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()).slice(0, 30)
+    } else if (field === 'property') {
+      // Emlak türü ilan kimliğinin parçası; değişirse kayıt başka bir ilan olur.
+      throw new Error('Emlak türü değiştirilemez; yeni ilan olarak ekleyin.')
+    } else {
+      const value = typeof patch[field] === 'string' ? patch[field].trim() : ''
+      if (field === 'title' && !value) throw new Error('İlan başlığı boş olamaz.')
+      next[field] = value.slice(0, field === 'description' ? 4000 : 400) || undefined
+    }
+  }
+  return next
 }
 
 function safeListing(value) {
@@ -108,13 +141,19 @@ const findMembership = db.prepare('SELECT role FROM memberships WHERE workspace_
 const findSession = db.prepare('SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?')
 const saveSession = db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
 const deleteSession = db.prepare('DELETE FROM sessions WHERE token_hash = ?')
-const listListings = db.prepare('SELECT payload FROM listings WHERE workspace_id = ? AND is_custom = 1 ORDER BY updated_at DESC, id DESC')
-const findCustomListings = db.prepare('SELECT id, payload FROM listings WHERE workspace_id = ? AND is_custom = 1')
+const listListings = db.prepare("SELECT payload, status FROM listings WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC, id DESC")
+// Eşleştirme ofisteki tüm canlı ilanlara bakar; demo tohumu ile kullanıcı
+// kaydı arasında ayrım yapmaz.
+const findCustomListings = db.prepare('SELECT id, payload FROM listings WHERE workspace_id = ? AND deleted_at IS NULL')
+const findListing = db.prepare('SELECT payload, status FROM listings WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL')
 const listShares = db.prepare('SELECT listing_id, payload FROM listing_shares WHERE workspace_id = ? ORDER BY id DESC')
 const upsertListing = db.prepare(`INSERT INTO listings (workspace_id, id, payload, is_custom, updated_at)
   VALUES (?, ?, ?, ?, datetime('now'))
   ON CONFLICT(workspace_id, id) DO UPDATE SET payload = excluded.payload,
     is_custom = max(listings.is_custom, excluded.is_custom), updated_at = datetime('now')`)
+const setListingStatus = db.prepare('UPDATE listings SET status = ?, updated_at = datetime(\'now\') WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL')
+const softDeleteListing = db.prepare('UPDATE listings SET deleted_at = ? WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL')
+const moveListingMedia = db.prepare('UPDATE listing_media SET listing_id = ? WHERE workspace_id = ? AND listing_id = ?')
 const insertShare = db.prepare('INSERT INTO listing_shares (workspace_id, listing_id, payload) VALUES (?, ?, ?)')
 const listMedia = db.prepare('SELECT id, listing_id AS listingId, original_name AS name, mime_type AS mimeType FROM listing_media WHERE workspace_id = ? ORDER BY created_at, id')
 const findMedia = db.prepare('SELECT storage_name AS storageName, mime_type AS mimeType FROM listing_media WHERE workspace_id = ? AND id = ?')
@@ -294,6 +333,63 @@ export function createApiHandler() {
           if (!session) return send(res, 401, { error: 'Devam etmek için giriş yapın.' })
           const membership = findMembership.get(workspaceId, session.user.id)
           if (!membership) return send(res, 403, { error: 'Bu çalışma alanına erişim izniniz yok.' })
+          const canEdit = ['owner', 'admin', 'member'].includes(membership.role)
+
+          // Tek ilan: GET / PUT (alan düzenleme) / PATCH (durum) / DELETE (arşivle)
+          const listingPath = path.match(/^\/workspaces\/([a-z0-9-]+)\/listings\/([A-Za-z0-9_-]{1,80})\/?$/u)
+          if (listingPath && listingPath[1] === workspaceId) {
+            const listingId = listingPath[2]
+            const row = findListing.get(workspaceId, listingId)
+            if (!row) return send(res, 404, { error: 'İlan bulunamadı.' })
+            if (req.method === 'GET') {
+              const listing = JSON.parse(row.payload)
+              listing.status = row.status
+              return send(res, 200, { listing })
+            }
+            if (!isSameOrigin(req)) return send(res, 403, { error: 'İstek kaynağı doğrulanamadı.' })
+            if (!canEdit) return send(res, 403, { error: 'Bu işlem için yetkiniz yok.' })
+            const current = JSON.parse(row.payload)
+            if (req.method === 'PUT') {
+              const body = await readJson(req)
+              let updated
+              try { updated = applyListingEdit(current, body.patch ?? {}) }
+              catch (error) { return send(res, 400, { error: error instanceof Error ? error.message : 'Geçersiz ilan alanı.' }) }
+              const newStatus = body.status ?? row.status
+              if (!LISTING_STATUSES.includes(newStatus)) return send(res, 400, { error: 'Geçersiz ilan durumu.' })
+              db.exec('BEGIN IMMEDIATE')
+              try {
+                upsertListing.run(workspaceId, listingId, JSON.stringify(updated), 1)
+                setListingStatus.run(newStatus, workspaceId, listingId)
+                db.exec('COMMIT')
+              } catch (error) { db.exec('ROLLBACK'); throw error }
+              return send(res, 200, { listing: { ...updated, status: newStatus } })
+            }
+            if (req.method === 'PATCH') {
+              const body = await readJson(req)
+              const status = body.status
+              if (!LISTING_STATUSES.includes(status)) return send(res, 400, { error: 'Geçersiz ilan durumu.' })
+              setListingStatus.run(status, workspaceId, listingId)
+              return send(res, 200, { listing: { ...current, status } })
+            }
+            if (req.method === 'DELETE') {
+              softDeleteListing.run(Date.now(), workspaceId, listingId)
+              return send(res, 200, { ok: true })
+            }
+            return send(res, 405, { error: 'Bu yöntem desteklenmiyor.' })
+          }
+
+          // Medyayı başka bir ilana taşıma: POST /media/:id/move
+          const mediaMovePath = path.match(/^\/workspaces\/([a-z0-9-]+)\/media\/([A-Za-z0-9_-]{1,80})\/move\/?$/u)
+          if (mediaMovePath && mediaMovePath[1] === workspaceId && req.method === 'POST') {
+            if (!isSameOrigin(req)) return send(res, 403, { error: 'İstek kaynağı doğrulanamadı.' })
+            if (!canEdit) return send(res, 403, { error: 'Bu işlem için yetkiniz yok.' })
+            const body = await readJson(req)
+            const targetId = typeof body.listingId === 'string' ? body.listingId : ''
+            if (!findMedia.get(workspaceId, mediaMovePath[2])) return send(res, 404, { error: 'Medya bulunamadı.' })
+            if (!targetId || !findListing.get(workspaceId, targetId)) return send(res, 404, { error: 'Hedef ilan bulunamadı.' })
+            moveListingMedia.run(targetId, workspaceId, mediaMovePath[2])
+            return send(res, 200, { ok: true })
+          }
 
           if (resource === 'media' && req.method === 'GET' && mediaId) {
             const media = findMedia.get(workspaceId, mediaId)
@@ -307,7 +403,7 @@ export function createApiHandler() {
           if (resource === 'media' && req.method === 'POST' && !mediaId) {
             if (!isSameOrigin(req)) return send(res, 403, { error: 'İstek kaynağı doğrulanamadı.' })
             const listingId = url.searchParams.get('listingId') ?? ''
-            if (!listingId || listingId.length > 80 || !db.prepare('SELECT 1 FROM listings WHERE workspace_id = ? AND id = ?').get(workspaceId, listingId)) return send(res, 404, { error: 'Medya eklenecek ilan bulunamadı.' })
+            if (!listingId || listingId.length > 80 || !findListing.get(workspaceId, listingId)) return send(res, 404, { error: 'Medya eklenecek ilan bulunamadı.' })
             const mediaCount = db.prepare('SELECT COUNT(*) AS count FROM listing_media WHERE workspace_id = ? AND listing_id = ?').get(workspaceId, listingId).count
             if (mediaCount >= 8) return send(res, 409, { error: 'Bir ilana en fazla 8 fotoğraf/video eklenebilir.' })
             const mimeType = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase()
@@ -344,7 +440,8 @@ export function createApiHandler() {
           }
 
           if (req.method === 'GET' && !resource) {
-            const listings = listListings.all(workspaceId).map((row) => JSON.parse(row.payload))
+            const rows = listListings.all(workspaceId)
+            const listings = rows.map((row) => ({ ...JSON.parse(row.payload), status: row.status }))
             const events = {}
             const mediaByListing = new Map()
             for (const row of listMedia.all(workspaceId)) {

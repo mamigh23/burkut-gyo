@@ -58,6 +58,7 @@ const server = createServer((req, res) => {
     // api.mjs uç noktaları kök göreli bekler (`/api` öneki Vite tarafından
     // kırpılır); burada da aynı biçime getiriyoruz.
     req.url = pathname.slice('/api'.length) + url.search
+    req.on('error', () => { /* İstemci isteği yarıda kesebilir; gövde okuyucu kendi hatasını verir. */ })
     void handleApi(req, res, () => {
       res.statusCode = 404
       res.setHeader('Content-Type', 'application/json; charset=utf-8')

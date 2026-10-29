@@ -4,6 +4,13 @@
 **Durum:** Yerel geliştirme demosu. Canlı kullanıma hazır değil.
 **Bu dosyanın amacı:** Nerede olduğumuzu kanıtla göstermek, bilinen borcu listelemek ve geliştirmeyi sıraya koymak.
 
+> **29 Ekim 2026 · 2 günlük çıkış turu tamamlandı.** Aşağıdaki "çalışan uygulama" hedefi için
+> yapılanlar: git deposu, üretim sunucusu (`npm run serve`), `DATA_DIR`, demo verisinin
+> SQLite'a tohumlanması (tek veri kaynağı), saf fonksiyon ayrımı + 33 birim testi,
+> 8 uçtan uca tarayıcı testi, ilan düzenleme / durum / silme, ofis seçiminin kalıcılığı
+> ve boş ofiste elle grup girme. Aşağıdaki faz listesi güncel durumu yansıtacak şekilde
+> işaretlendi.
+
 ---
 
 ## 1. Ürün nedir
@@ -97,25 +104,23 @@ Kodun tamamı okundu; aşağıdaki tablo dosya/satır kanıtına dayanıyor.
 
 Önem sırasına göre. Her madde: **sorun → etki → çözüm yeri**.
 
-### R1 · Sürüm kontrolü yok — *kritik*
-1.500 satır, tek kopya, geçmiş yok. Yanlış bir düzenleme geri alınamaz.
-→ `git init`, anlamlı ilk commit, `.gitignore` zaten var (data/, node_modules/, dist/ hariç tutulmuş — doğru).
+### R1 · Sürüm kontrolü yok — ✅ kapatıldı
+`git init` + iki commit (baseline ve çalışan sürüm).
 
-### R2 · Üretim yolu yok — *kritik*
-Derlenmiş istemciyi servis edecek, API'yi Vite dışında çalıştıracak süreç yok.
-→ `server/app.mjs` (framework'süz istek işleyici) + `server/prod.mjs`; Vite yalnızca geliştirme.
+### R2 · Üretim yolu yok — ✅ kapatıldı
+`server/prod.mjs` derlenmiş istemciyi ve API'yi tek süreçte sunuyor; `npm run serve`.
 
-### R3 · Çift veri kaynağı — *yüksek*
-Fixture ile SQLite birbirinden bağımsız büyüyor; demo ile gerçek kayıt karışıyor (`is_custom` bayrağı bu ayrımı tutuyor ama istemci bunu bilmiyor).
-→ Fixture'lar tek seferlik tohum betiğine dönüşsün, istemci yalnızca API'den okusun.
+### R3 · Çift veri kaynağı — 🔶 kısmen
+Demo ilanları artık `shared/offices.json` → `server/seed.mjs` ile SQLite'a yazılıyor ve
+istemci yalnızca API'den okuyor. Kalan: `src/data.ts` içindeki fixture'lar
+(ofis/grup listesi) ve `is_custom` alanının şema temizliği.
 
-### R4 · Test yok — *yüksek*
-En riskli kod (Türkçe sayı ayrıştırma, tekrar kümeleme, eşleştirme) tamamen test dışı. `possibleDuplicateMessageInfo` union-find içeriyor; sessiz hata üretmeye en müsait yer.
-→ `vitest` + saf fonksiyonları `src/parse/` ve `shared/` altına taşıma.
+### R4 · Test yok — ✅ kapatıldı
+33 birim testi (`npm test`) ve 8 uçtan uca tarayıcı testi (`npm run test:e2e`).
 
-### R5 · Portföy yönetimi yok — *yüksek*
-İlan düzenlenemiyor, silinemiyor, durumu (satıldı / kiralandı / çekildi) tutulmuyor. Bir portföy aracı için bu eksik, "demo" değil.
-→ Düzenleme + soft delete + `status` alanı + denetim kaydı.
+### R5 · Portföy yönetimi yok — 🔶 büyük ölçüde kapandı
+Düzenleme, soft delete ve altı durumlu yaşam döngüsü çalışıyor. Kalan: durum değişikliğinin
+paylaşım geçmişine olay olarak yazılması ve denetim kaydı.
 
 ### R6 · Arama ölçeklenmez — *orta*
 Tüm ilanlar belleğe yüklenip istemcide filtreleniyor. 500 ilanda sorunsuz, 5.000'de donar.
@@ -129,9 +134,8 @@ Tüm ilanlar belleğe yüklenip istemcide filtreleniyor. 500 ilanda sorunsuz, 5.
 20 MB ham dosya doğrudan kartlara servis ediliyor. EXIF temizlenmiyor (konum sızabilir), küçük görsel üretilmiyor (yavaş kartlar), video için poster yok.
 → Yükleme anında yeniden boyutlandırma + EXIF strip + thumbnail.
 
-### R9 · Hata mesajları iç detay sızdırıyor — *orta*
-`api.mjs:523-525` ham hata metnini 500 yanıtında döndürüyor.
-→ Dışarıya genel mesaj, sunucuya yapılandırılmış log.
+### R9 · Hata mesajları iç detay sızdırıyor — ✅ kapatıldı
+500 yanıtları artık genel mesaj döndürüyor; ayrıntı sunucu log'una yazılıyor.
 
 ### R10 · Denetim izi yok — *orta (yönetişim)*
 Kimin fiyatı değiştirdiği yalnızca serbest metin `poster` alanında; `listing_shares` aktör id'si tutmuyor.
@@ -151,44 +155,32 @@ Kimin fiyatı değiştirdiği yalnızca serbest metin `poster` alanında; `listi
 
 Tahminler **tek geliştirici için kaba iş günü** aralığıdır; keşif çıktıkça değişir.
 
-### Faz 0 — Temel güvence · 1–2 gün · ön koşul
+### Faz 0 — Temel güvence · ✅ tamamlandı (29 Eki 2026)
 
-Amaç: hızla ilerleyebilmek için geri dönebilme yeteneği.
+- [x] `git init`, ilk commit
+- [x] `vitest` kurulumu; saf fonksiyonlar `src/parse.ts` altına taşındı
+- [x] Test seti: 33 birim testi (Türkçe sayı biçimleri, `.txt` başlık kalıpları,
+      union-find kümeleme, %15 alan toleransının iki ucu, konum/kredi filtreleri)
+- [x] `npm run build` + üretim sunucusunda doğrulama
+- [ ] Kısa `ARCHITECTURE.md` — README'nin "Mimari kısa not" bölümü geçici olarak kapsıyor
 
-- [ ] `git init`, `.gitattributes`, ilk commit; `README`'ye kısa katkı notu
-- [ ] `vitest` kurulumu; `shared/` altına saf fonksiyon taşıma:
-      `parseNumber`, `extractMessagePrice`, `parseWhatsAppExport`,
-      `possibleDuplicateMessageInfo`, `matchesSavedSearch`, `sameListingIdentity`
-- [ ] İlk test seti (hedef ≥ 25 vaka): Türkçe sayı biçimleri, `.txt` başlık kalıpları,
-      union-find kümeleme sınır durumları, %15 alan toleransının iki ucu
-- [ ] `npm run build` + `npm run preview` gerçekten açılıyor mu doğrula
-- [ ] Kısa `ARCHITECTURE.md`: bugünkü akış, üç çekirdek nesne, bilinen sınırlar
+### Faz 1 — Veri sahipliğini sunucuya taşı · ✅ büyük ölçüde tamamlandı (29 Eki 2026)
 
-**Kabul:** `npm test` yeşil; `git log` var; derleme çıktısı tarayıcıda açılıyor (API'siz).
-
----
-
-### Faz 1 — Veri sahipliğini sunucuya taşı · 3–5 gün · ilk ürün işi
-
-Amaç: tek doğru kaynak. R3'ü kapatır, sonraki her fazı ucuzlatır.
-
-- [ ] `server/seed.mjs`: `src/data.ts` fixture'larını `is_custom = 0` olarak SQLite'a yaz
-- [ ] `GET /api/workspaces/:id` ilanları yalnızca DB'den döndürsün
-- [ ] İstemciden `offices`/`buyukcekmece`/`kadikoy`/`ankara` kaldırılsın; `src/data.ts` yalnızca tip + `formatPrice` kalsın
-- [ ] Başlangıç ofisi `session.workspaces[0].id` olsun (sabit `'istanbul'` yerine — `App.tsx:175`)
-- [ ] `PRAGMA user_version` tabanlı göç altyapısı (R12)
-- [ ] Grup adları da ofisten gelsin; `groupNames` ihracı kaldırılsın (kullanılmıyorsa)
-
-**Kabul:** Demo ofisler DB'den geliyor; yeni ofis boş portföyle açılıyor ve fixture sızıntısı yok; `src/data.ts` < 40 satır.
+- [x] Demo ofisler `shared/offices.json` üzerinden `server/seed.mjs` ile SQLite'a yazılıyor
+- [x] İstemci ilanları yalnızca `/api/workspaces/:id` üzerinden okuyor
+- [x] Ofis seçimi yenilemede korunuyor; yeni ofis boş portföyle açılıyor
+- [x] `is_custom` ayrımı kaldırıldı: tohum ilanlar da düzenlenebilir/silinir
+- [ ] `src/data.ts` hâlâ 124 satır fixture içeriyor (yalnızca ofis/grup listesi için okunuyor);
+      tamamen kaldırılıp grup listesi sunucudan alınmalı
+- [ ] `PRAGMA user_version` tabanlı sıralı göç dosyaları (bugün `PRAGMA table_info` kontrollü ALTER)
 
 ---
 
-### Faz 2 — Portföy yönetimi · 5–8 gün · ürün değeri
+### Faz 2 — Portföy yönetimi · 🔶 kısmen tamamlandı (29 Eki 2026)
 
-Amaç: demo bir *vitrin* değil, danışmanın her gün kullandığı bir *defter* olsun.
-
-- [ ] `PUT /api/workspaces/:id/listings/:listingId` — alan düzeyinde düzenleme
-- [ ] `DELETE` + soft delete; `status`: `active · reserved · sold · rented · withdrawn · archived`
+- [x] `PUT /api/workspaces/:id/listings/:listingId` — alan düzeyinde düzenleme
+- [x] `DELETE` + soft delete; `status`: `active · reserved · sold · rented · withdrawn · archived`
+- [x] İlan ayrıntısında düzenleme formu, durum menüsü ve onaylı silme
 - [ ] Durum değişimi paylaşım geçmişine olay olarak yazılsın
 - [ ] `GET /listings` — sunucu tarafı arama, filtre, sıralama, imleç tabanlı sayfalama
 - [ ] Filtre durumunu URL'e yaz → paylaşılabilir bağlantı
@@ -233,19 +225,17 @@ Amaç: ofis verisini üretimde tutmanın hukuki zeminini kurmak.
 
 ---
 
-### Faz 5 — Üretim · 6–10 gün
+### Faz 5 — Üretim · 🔶 kısmen tamamlandı (29 Eki 2026)
 
-Amaç: kapalı pilot. Bu faz bitmeden gerçek ofis verisi girilmez.
-
-- [ ] API'yi Vite'tan ayır (R2): `server/app.mjs` + `server/prod.mjs`, statik `dist/` servisi
-- [ ] Yapılandırma: `.env`, `DATA_DIR`, `APP_ORIGIN`, `NODE_ENV`; çerez `Secure` üretimde
+- [x] API'yi Vite'tan ayır: `server/prod.mjs`, `dist/` + `/api` tek süreçte (`npm run serve`)
+- [x] `DATA_DIR`, `PORT`, `HOST`, `NODE_ENV`; çerez üretimde `Secure`
+- [x] Uçtan uca testler (`npm run test:e2e`, 8 senaryo) ve birim testleri
 - [ ] Oturum temizliği, "tüm cihazlardan çıkış", deneme sayacı sertleştirme (R7)
 - [ ] Parola sıfırlama (e-posta)
-- [ ] Davet e-postası (README'de eksik olarak işaretli)
-- [ ] Yedekleme: SQLite çevrimiçi yedek + medya kopyası + **geri yükleme tatbikatı**
+- [ ] Davet e-postası
+- [ ] Yedekleme betiği + **geri yükleme tatbikatı**
 - [ ] Gözlemlenebilirlik: yapılandırılmış log, `/health`, hata izleme
-- [ ] Güvenlik: HSTS ve başlıklar, genişletilmiş hız sınırı, 500'de iç detay gizleme (R9)
-- [ ] Playwright E2E: giriş → ilan ekle → eşleşme → medya → silme
+- [ ] Güvenlik: HSTS ve başlıklar, genişletilmiş hız sınırı, 500'de iç detay gizleme (kısmen yapıldı)
 
 **Kabul:** tek komutla ayağa kalkan kurulum; yedekten geri dönüş provası yapılmış; E2E yeşil.
 
@@ -295,18 +285,24 @@ Bu maddeler `WHATSAPP-FIZIBILITE.md` ve README'de gerekçelendirilmiş; her fazd
 
 ---
 
-## 8. Önerilen başlangıç
+## 8. Önerilen sonraki adım
 
-**Faz 0 + Faz 1 birlikte, 4–7 iş günü.** Gerekçe: Faz 0 geri dönüş yeteneği verir, Faz 1 ise sonraki her fazın üzerine kurulacağı tek doğru kaynağı kurar. İkisi ayrı yapılırsa Faz 2 boyunca fixture/SQLite ikilemiyle boğuşulur.
+Faz 0, 1'in büyük kısmı, Faz 2'nin çekirdeği ve Faz 5'in dağıtım ayağı 29 Ekim 2026'da
+tamamlandı; uygulama artık `npm run serve` ile tek komutta çalışıyor, veri SQLite'ta kalıcı
+ve düzenleme/silme çalışıyor. Sıradaki en yüksek değerli üç iş:
 
-Sıralama gerekçesi özeti:
+1. **Sunucu tarafı arama ve sayfalama** (R6, Faz 2) — ölçek sınırı burada başlıyor.
+2. **Kaydedilen aramaların sunucuya taşınması** (Faz 2) — bugün cihaza bağlı, ekip göremiyor.
+3. **Yedekleme betiği ve geri yükleme tatbikatı** (Faz 5) — gerçek veri girmeden önce.
+
+Sıralama gerekçesi:
 
 | Faz | Neden bu sırada |
 |---|---|
-| 0 | Testsiz dedupe kodu değiştirilemez; gitsiz kod düzeltilemez |
-| 1 | Çift veri kaynağı her yeni özelliği iki kez yazdırır |
-| 2 | Ürünün "defter" olma iddiası buradan başlar |
+| 0 | ✅ Tamamlandı: testsiz dedupe kodu değiştirilemez; gitsiz kod düzeltilemez |
+| 1 | ✅ Büyük ölçüde: çift veri kaynağı her yeni özelliği iki kez yazdırıyordu |
+| 2 | 🔶 Ürünün "defter" olma iddiası buradan başlar; çekirdeği çalışıyor |
 | 3 | Kalite, ürünün kabul edilmesinden sonra değil, pilot öncesi |
 | 4 | Hukuki zemin olmadan gerçek veri alınamaz |
-| 5 | Pilot kapısı |
+| 5 | 🔶 Pilot kapısı; dağıtım ayakta, yedekleme/gözlemlenebilirlik eksik |
 | 6 | Ticari/hukuki onaya bağlı, takvimle değil kapıyla |

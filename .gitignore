@@ -2,3 +2,7 @@ node_modules/
 dist/
 *.tsbuildinfo
 data/
+e2e/.data/
+test-results/
+playwright-report/
+

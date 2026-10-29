@@ -56,6 +56,8 @@ export function openDatabase() {
     id TEXT NOT NULL,
     payload TEXT NOT NULL,
     is_custom INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'active',
+    deleted_at INTEGER,
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (workspace_id, id)
   );
@@ -86,5 +88,8 @@ export function openDatabase() {
   if (!workspaceColumns.some((column) => column.name === 'groups_json')) db.exec("ALTER TABLE workspaces ADD COLUMN groups_json TEXT NOT NULL DEFAULT '[]'")
   const listingColumns = db.prepare('PRAGMA table_info(listings)').all()
   if (!listingColumns.some((column) => column.name === 'is_custom')) db.exec('ALTER TABLE listings ADD COLUMN is_custom INTEGER NOT NULL DEFAULT 1')
+  // Mevcut veritabanları için sıralı, tekrar çalıştırılabilir göçler.
+  if (!listingColumns.some((column) => column.name === 'status')) db.exec("ALTER TABLE listings ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+  if (!listingColumns.some((column) => column.name === 'deleted_at')) db.exec('ALTER TABLE listings ADD COLUMN deleted_at INTEGER')
   return { db, mediaDirectory }
 }
