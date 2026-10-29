@@ -1,84 +1,13 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { DatabaseSync } from 'node:sqlite'
+import { resolve } from 'node:path'
+import { openDatabase } from './store.mjs'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const dbPath = resolve(here, '../data/burkut-dev.sqlite')
-const mediaDirectory = resolve(here, '../data/media')
-mkdirSync(dirname(dbPath), { recursive: true })
-mkdirSync(mediaDirectory, { recursive: true })
-const db = new DatabaseSync(dbPath)
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  PRAGMA foreign_keys = ON;
-  CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, display_name TEXT NOT NULL, region TEXT NOT NULL DEFAULT 'Türkiye', groups_json TEXT NOT NULL DEFAULT '[]');
-  CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY,
-    email TEXT NOT NULL UNIQUE,
-    display_name TEXT NOT NULL,
-    password_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-  CREATE TABLE IF NOT EXISTS memberships (
-    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
-    PRIMARY KEY (workspace_id, user_id)
-  );
-  CREATE TABLE IF NOT EXISTS sessions (
-    token_hash TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    expires_at INTEGER NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-  CREATE TABLE IF NOT EXISTS invitations (
-    id TEXT PRIMARY KEY,
-    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    email TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
-    token_hash TEXT NOT NULL UNIQUE,
-    invited_by TEXT NOT NULL REFERENCES users(id),
-    expires_at INTEGER NOT NULL,
-    accepted_at INTEGER,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-  CREATE TABLE IF NOT EXISTS listings (
-    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    id TEXT NOT NULL,
-    payload TEXT NOT NULL,
-    is_custom INTEGER NOT NULL DEFAULT 1,
-    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (workspace_id, id)
-  );
-  CREATE TABLE IF NOT EXISTS listing_shares (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    workspace_id TEXT NOT NULL,
-    listing_id TEXT NOT NULL,
-    payload TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    FOREIGN KEY (workspace_id, listing_id) REFERENCES listings(workspace_id, id) ON DELETE CASCADE
-  );
-  CREATE TABLE IF NOT EXISTS listing_media (
-    id TEXT PRIMARY KEY,
-    workspace_id TEXT NOT NULL,
-    listing_id TEXT NOT NULL,
-    storage_name TEXT NOT NULL,
-    original_name TEXT NOT NULL,
-    mime_type TEXT NOT NULL,
-    size_bytes INTEGER NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    FOREIGN KEY (workspace_id, listing_id) REFERENCES listings(workspace_id, id) ON DELETE CASCADE
-  );
-  CREATE INDEX IF NOT EXISTS listing_shares_workspace_listing_idx ON listing_shares(workspace_id, listing_id, id DESC);
-  CREATE INDEX IF NOT EXISTS sessions_user_expiry_idx ON sessions(user_id, expires_at);
-`)
-const workspaceColumns = db.prepare('PRAGMA table_info(workspaces)').all()
-if (!workspaceColumns.some((column) => column.name === 'region')) db.exec("ALTER TABLE workspaces ADD COLUMN region TEXT NOT NULL DEFAULT 'Türkiye'")
-if (!workspaceColumns.some((column) => column.name === 'groups_json')) db.exec("ALTER TABLE workspaces ADD COLUMN groups_json TEXT NOT NULL DEFAULT '[]'")
-const listingColumns = db.prepare('PRAGMA table_info(listings)').all()
-if (!listingColumns.some((column) => column.name === 'is_custom')) db.exec('ALTER TABLE listings ADD COLUMN is_custom INTEGER NOT NULL DEFAULT 1')
+const { db, mediaDirectory } = openDatabase()
+
+export function closeDatabase() {
+  try { db.close() } catch { /* Closing twice is harmless. */ }
+}
 
 const workspaces = [['istanbul', 'Bürküt GYO · İstanbul', 'İstanbul'], ['anadolu', 'Marmara Portföy', 'İstanbul Anadolu'], ['ankara', 'Ankara Merkez Emlak', 'Ankara']]
 const seedWorkspace = db.prepare('INSERT OR IGNORE INTO workspaces (id, display_name, region) VALUES (?, ?, ?)')
@@ -254,12 +183,9 @@ function seedDemoAccount() {
   for (const [workspaceId] of workspaces) addMembership.run(workspaceId, user.id, 'owner')
 }
 
-export function databaseApi() {
-  return {
-    name: 'burkut-sqlite-api',
-    configureServer(server) {
-      seedDemoAccount()
-      server.middlewares.use('/api', async (req, res, next) => {
+export function createApiHandler() {
+  seedDemoAccount()
+  return async function handleApi(req, res, next) {
         try {
           const url = new URL(req.url ?? '/', 'http://localhost')
           const path = url.pathname
@@ -522,9 +448,19 @@ export function databaseApi() {
         } catch (error) {
           const message = error instanceof Error ? error.message : 'Beklenmeyen sunucu hatası.'
           const status = message.includes('1 MB') || message.includes('20 MB') ? 413 : message.includes('JSON') ? 400 : 500
-          return send(res, status, { error: message })
+          if (status === 500) console.error('[api]', error)
+          return send(res, status, { error: status === 500 ? 'İşlem tamamlanamadı. Lütfen yeniden deneyin.' : message })
         }
-      })
+  }
+}
+
+// Vite gelistirme sunucusuna `/api` orta katmani olarak baglanir.
+export function databaseApi() {
+  const handleApi = createApiHandler()
+  return {
+    name: 'burkut-sqlite-api',
+    configureServer(server) {
+      server.middlewares.use('/api', handleApi)
     },
   }
 }

@@ -5,11 +5,13 @@ import {
   Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Users, X,
 } from 'lucide-react'
 import { formatPrice, offices, type Listing, type ListingMedia, type Office } from './data'
+import {
+  matchesSavedSearch, parseNumber, parseWhatsAppExport, possibleDuplicateMessageInfo,
+  type ExportMessage, type SavedSearch,
+} from './parse'
 
 type View = 'portfolio' | 'groups' | 'team'
 type ShareEvent = Listing['history'][number] & { price?: number; posterInitials?: string; listingSnapshot?: Partial<Listing> }
-type SavedSearch = { id: string; workspaceId: string; name: string; query: string; type: string; propertyType: string; district: string; neighborhood: string; room: string; floor: string; deed: string; priceMin: string; priceMax: string; areaMin: string; areaMax: string; loanOnly: boolean; selectedGroup: string }
-type ExportMessage = { id: string; date: string; sender: string; text: string; status: 'pending' | 'imported' | 'skipped'; linkedListingId?: string; suggestedListingId?: string }
 type WorkspaceAccess = { id: string; display_name: string; region: string; role: string; groups: string[] }
 type AuthState = { user: { id: string; email: string; name: string }; workspaces: WorkspaceAccess[] }
 
@@ -20,135 +22,6 @@ function readStored<T>(key: string, fallback: T): T {
   } catch {
     return fallback
   }
-}
-
-function parseNumber(value: string) {
-  if (!value.trim()) return null
-  const normalized = value.trim().replace(/\s/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.')
-  const number = Number(normalized)
-  return Number.isFinite(number) ? number : null
-}
-
-function extractMessagePrice(text: string) {
-  const explicit = text.match(/(\d{1,3}(?:[.\s]\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(?:tl|₺)/iu)
-  const labeled = text.match(/(?:fiyat|bedel)\s*[:\-]?\s*(\d[\d.\s,]*)/iu)
-  return parseNumber(explicit?.[1] ?? labeled?.[1] ?? '') ?? undefined
-}
-
-function matchesSavedSearch(search: SavedSearch, listing: Listing) {
-  const normalize = (value: string) => value.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  const text = normalize([listing.title, listing.property, listing.city, listing.district, listing.neighborhood, listing.rooms, listing.features.join(' '), listing.loan ?? '', listing.deed ?? '', listing.description].join(' '))
-  const maxPriceMatch = normalize(search.query).match(/(\d+(?:[.,]\d+)?)\s*milyon\s*(?:alt[ıi](?:nda)?|kadar)/u)
-  const maxPrice = maxPriceMatch ? Number(maxPriceMatch[1].replace(',', '.')) * 1_000_000 : null
-  const ignored = new Set(['de', 'da', 'ile', 've', 'bir', 'olan', 'icin', 'için', 'altı', 'altinda', 'altında', 'kadar', 'en', 'fazla', 'milyon', 'tl'])
-  const terms = normalize(search.query).replace(/[’']/g, ' ').replace(/[.,!?]/g, ' ').split(/\s+/u).filter((term) => term && !ignored.has(term) && !(maxPriceMatch && /^\d+(?:[.,]\d+)?$/u.test(term)))
-  return (!terms.length || terms.every((term) => text.includes(term))) && (maxPrice === null || listing.price < maxPrice) &&
-    (search.type === 'Tümü' || listing.type === search.type) && (search.propertyType === 'Tümü' || listing.property === search.propertyType) &&
-    (search.district === 'Tümü' || normalize(listing.district) === normalize(search.district)) && (search.neighborhood === 'Tümü' || normalize(listing.neighborhood) === normalize(search.neighborhood)) &&
-    (search.room === 'Tümü' || normalize(listing.rooms) === normalize(search.room)) && (search.floor === 'Tümü' || (listing.floor ?? 'Belirtilmemiş') === search.floor) &&
-    (search.deed === 'Tümü' || (listing.deed ?? 'Belirtilmemiş') === search.deed) && (parseNumber(search.priceMin) === null || listing.price >= (parseNumber(search.priceMin) ?? 0)) &&
-    (parseNumber(search.priceMax) === null || listing.price <= (parseNumber(search.priceMax) ?? Infinity)) && (parseNumber(search.areaMin) === null || listing.area >= (parseNumber(search.areaMin) ?? 0)) &&
-    (parseNumber(search.areaMax) === null || listing.area <= (parseNumber(search.areaMax) ?? Infinity)) && (!search.loanOnly || listing.loan === 'Krediye uygun') && (!search.selectedGroup || listing.groups.includes(search.selectedGroup))
-}
-
-function parseWhatsAppExport(content: string): ExportMessage[] {
-  const messages: Array<{ date: string; sender: string; text: string }> = []
-  const headerPatterns = [
-    /^\[(\d{1,2}[./]\d{1,2}[./]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AP]M)?)\]\s+(.+)$/iu,
-    /^(\d{1,2}[./]\d{1,2}[./]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AP]M)?)\s+-\s+(.+)$/iu,
-  ]
-  for (const line of content.replace(/^\uFEFF/u, '').split(/\r?\n/u)) {
-    const header = headerPatterns.map((pattern) => line.match(pattern)).find(Boolean)
-    if (header) {
-      const rest = header[2]
-      const separator = rest.indexOf(': ')
-      if (separator > 0) messages.push({ date: header[1], sender: rest.slice(0, separator).trim(), text: rest.slice(separator + 2).trim() })
-      else messages.push({ date: header[1], sender: 'Sistem mesajı', text: rest.trim() })
-    } else if (messages.length) messages[messages.length - 1].text += `${messages[messages.length - 1].text ? '\n' : ''}${line}`
-  }
-  return messages.filter((message) => message.sender !== 'Sistem mesajı' && message.text.length > 10 && /satılık|kiralık|satilik|kiralik|fiyat|\b\d+\s*\+\s*\d+\b|\bm[²2]\b|₺/iu.test(message.text)).slice(0, 500).map((message, index) => ({ ...message, text: message.text.slice(0, 5000), id: `export-${Date.now()}-${index}`, status: 'pending' as const }))
-}
-
-function possibleDuplicateMessageInfo(messages: ExportMessage[], listings: Listing[]) {
-  type DuplicateQueueEntry = { id: string; area?: number; price?: number; type?: 'Kiralık' | 'Satılık'; rooms?: string; property?: string; locationKey?: string; tokens: Set<string> }
-  const normalize = (value: string) => value.toLocaleLowerCase('tr-TR').replace(/ı/gu, 'i').normalize('NFD').replace(/[\u0300-\u036f]/gu, '').replace(/[^a-z0-9]/gu, '')
-  const stopWords = new Set(['satilik', 'kiralik', 'kiraya', 'fiyat', 'bedel', 'tl', 'm2', 'metrekare', 'daire', 'konut', 'emlak', 'acil', 'firsat', 'yeni', 'pazarlik', 'var', 'bilgi', 'lutfen', 'icin', 've', 'ile', 'bir', 'kat', 'oda', 'satisa', 'sunulmustur', 'sahibinden', 'komisyon', 'detay', 'ayrinti', 'iletisim', 'numara'])
-  const locations = Array.from(new Map(listings.map((listing) => [`${normalize(listing.district)}:${normalize(listing.neighborhood)}`, { district: listing.district, neighborhood: listing.neighborhood }])).values())
-    .filter((location) => location.district && location.neighborhood)
-    .sort((left, right) => (right.district.length + right.neighborhood.length) - (left.district.length + left.neighborhood.length))
-  const entries: DuplicateQueueEntry[] = []
-  for (const message of messages) {
-    const normalizedText = message.text.toLocaleLowerCase('tr-TR').replace(/ı/gu, 'i').normalize('NFD').replace(/[\u0300-\u036f]/gu, '')
-    const normalized = normalize(normalizedText)
-    const type = /\bkiralik\b|\bkiraya\b/u.test(normalizedText) ? 'Kiralık' : /\bsatilik\b/u.test(normalizedText) ? 'Satılık' : undefined
-    const rooms = message.text.match(/(\d+)\s*\+\s*(\d+)/u)
-    const area = message.text.match(/(?:brut\s*)?(\d{2,4})\s*(?:m²|m2|metrekare)/iu)
-    const location = locations.find((item) => normalized.includes(normalize(item.district)) && normalized.includes(normalize(item.neighborhood)))
-    const property = /\bvilla\b|mustakil/u.test(normalizedText) ? 'villa' : /\barsa\b/u.test(normalizedText) ? 'arsa' : /isyeri|dukkan|ofis/u.test(normalizedText) ? 'isyeri' : /daire|apartman/u.test(normalizedText) ? 'daire' : undefined
-    const areaValue = area ? Number(area[1]) : undefined
-    const tokens = new Set((normalizedText.match(/[a-z0-9]{3,}/gu) ?? []).filter((word) => !stopWords.has(word) && !/^\d+$/u.test(word)))
-    entries.push({ id: message.id, area: Number.isFinite(areaValue) && areaValue && areaValue > 0 ? areaValue : undefined, price: extractMessagePrice(message.text), type, rooms: rooms ? `${rooms[1]}+${rooms[2]}` : undefined, property, locationKey: location ? `${normalize(location.district)}:${normalize(location.neighborhood)}` : undefined, tokens })
-  }
-  const parents = new Map(entries.map((entry) => [entry.id, entry.id]))
-  const find = (id: string): string => {
-    const parent = parents.get(id) ?? id
-    if (parent === id) return id
-    const root = find(parent)
-    parents.set(id, root)
-    return root
-  }
-  const union = (left: string, right: string) => { const leftRoot = find(left); const rightRoot = find(right); if (leftRoot !== rightRoot) parents.set(rightRoot, leftRoot) }
-  const identityGroups = new Map<string, DuplicateQueueEntry[]>()
-  for (const entry of entries) {
-    if (!entry.type || !entry.rooms || !entry.area || !entry.locationKey) continue
-    const key = [entry.type, entry.locationKey, entry.rooms].join(':')
-    const group = identityGroups.get(key) ?? []
-    group.push(entry)
-    identityGroups.set(key, group)
-  }
-  for (const group of identityGroups.values()) {
-    group.sort((left, right) => (left.area ?? 0) - (right.area ?? 0))
-    for (let left = 0; left < group.length; left += 1) {
-      for (let right = left + 1; right < group.length && (group[right].area ?? 0) / (group[left].area ?? 1) <= 1.15; right += 1) union(group[left].id, group[right].id)
-    }
-  }
-
-  for (let left = 0; left < entries.length; left += 1) {
-    const first = entries[left]
-    if (!first.type || first.tokens.size < 4) continue
-    for (let right = left + 1; right < entries.length; right += 1) {
-      const second = entries[right]
-      if (first.type !== second.type || second.tokens.size < 4) continue
-      if (first.rooms && second.rooms && first.rooms !== second.rooms) continue
-      if (first.property && second.property && first.property !== second.property) continue
-      if (first.locationKey && second.locationKey && first.locationKey !== second.locationKey) continue
-      if (first.area && second.area && Math.abs(first.area - second.area) / Math.max(first.area, second.area) > 0.25) continue
-      const smaller = first.tokens.size <= second.tokens.size ? first.tokens : second.tokens
-      const larger = smaller === first.tokens ? second.tokens : first.tokens
-      let shared = 0
-      for (const word of smaller) if (larger.has(word)) shared += 1
-      if (shared >= 4 && shared / smaller.size >= 0.8) union(first.id, second.id)
-    }
-  }
-
-  const clusters = new Map<string, DuplicateQueueEntry[]>()
-  for (const entry of entries) {
-    const root = find(entry.id)
-    const group = clusters.get(root) ?? []
-    group.push(entry)
-    clusters.set(root, group)
-  }
-  const duplicateInfo = new Map<string, { clusterId: string; count: number; hasPriceDifference: boolean; minPrice?: number; maxPrice?: number; type: 'Kiralık' | 'Satılık' }>()
-  for (const cluster of clusters.values()) {
-    if (cluster.length < 2) continue
-    const prices = cluster.map((item) => item.price).filter((price): price is number => price !== undefined).sort((left, right) => left - right)
-    const hasPriceDifference = new Set(prices).size > 1
-    const clusterType = cluster.find((item) => item.type)?.type
-    if (!clusterType) continue
-    const clusterId = cluster.map((item) => item.id).sort().join('|')
-    cluster.forEach((item) => duplicateInfo.set(item.id, { clusterId, count: cluster.length, hasPriceDifference, minPrice: hasPriceDifference ? prices[0] : undefined, maxPrice: hasPriceDifference ? prices[prices.length - 1] : undefined, type: clusterType }))
-  }
-  return duplicateInfo
 }
 
 async function apiPost(path: string, body: unknown) {
@@ -655,7 +528,7 @@ function WhatsAppExportReview({ groups, listings, messages, onMessagesChange, on
     if (file.size > 10 * 1024 * 1024) { setError('Dışa aktarım dosyası en fazla 10 MB olabilir.'); return }
     setBusy(true)
     try {
-      const parsed = parseWhatsAppExport(await file.text())
+      const parsed = parseWhatsAppExport(await file.text(), 500, String(Date.now()))
       onMessagesChange(parsed)
       if (!parsed.length) setError('İlan adayı bulunamadı. WhatsApp sohbetini .txt olarak dışa aktardığınızı kontrol edin.')
       else if (parsed.length === 500) setError('İlk 500 ilan adayı kuyruğa alındı. Kalan mesajlar için dışa aktarımın başka bir bölümünü seçin.')
