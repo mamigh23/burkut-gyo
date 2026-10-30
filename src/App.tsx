@@ -1,17 +1,45 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import {
-  ArrowDownUp, ArrowLeft, ArrowRight, Bell, Check, ChevronDown, ChevronRight, ClipboardPaste,
-  CircleHelp, Clock3, Command, Filter, Grid2X2, Heart, Home, Layers2, MapPin, MessageCircle,
-  Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Users, X,
-} from 'lucide-react'
+import Symbol, { type IconName } from './Symbol'
+
+// lucide-react ikonlarının yerini SF Symbols geometrisini izleyen yerel set aldı.
+// Adlar arayüz kodunda okunur kalsın diye ince sarmalayıcılar kullanılıyor.
+const icon = (name: IconName) => function Icon({ size = 18, fill, className, ...rest }: { size?: number; fill?: string; className?: string } & Record<string, unknown>) {
+  return <Symbol name={name} size={size} filled={Boolean(fill && fill !== 'none')} className={className} {...rest} />
+}
+const ArrowDownUp = icon('arrow.up.arrow.down')
+const ArrowLeft = icon('chevron.left')
+const ArrowRight = icon('arrow.right')
+const Bell = icon('bell')
+const Check = icon('checkmark')
+const ChevronDown = icon('chevron.down')
+const ChevronRight = icon('chevron.right')
+const ClipboardPaste = icon('doc.on.doc')
+const CircleHelp = icon('questionmark.circle')
+const Clock3 = icon('clock')
+const Command = icon('command')
+const Filter = icon('line.3.horizontal.decrease')
+const Grid2X2 = icon('square.grid.2x2')
+const Heart = icon('heart')
+const Home = icon('house')
+const Layers2 = icon('square.stack.3d.up')
+const MapPin = icon('mappin.and.ellipse')
+const MessageCircle = icon('bubble.left.and.bubble.right')
+const Search = icon('magnifyingglass')
+const Settings2 = icon('gearshape')
+const ShieldCheck = icon('shield.lefthalf.filled')
+const SlidersHorizontal = icon('line.3.horizontal.decrease')
+const Sparkles = icon('sparkles')
+const Users = icon('person.2')
+const X = icon('xmark')
+
 import { formatPrice, offices, type Listing, type ListingMedia, type Office } from './data'
 import {
-  matchesSavedSearch, parseNumber, parseWhatsAppExport, possibleDuplicateMessageInfo,
-  type ExportMessage, type SavedSearch,
+  matchesSavedSearch, matchesStatusScope, mapStatusScopeToParam, parseNumber, parseWhatsAppExport, possibleDuplicateMessageInfo,
+  type ExportMessage, type SavedSearch, type StatusScope,
 } from './parse'
 
 type View = 'portfolio' | 'groups' | 'team'
-type ShareEvent = Listing['history'][number] & { price?: number; posterInitials?: string; listingSnapshot?: Partial<Listing> }
+type ShareEvent = Listing['history'][number] & { price?: number; previousPrice?: number; posterInitials?: string; kind?: 'status' | 'price'; status?: Listing['status']; listingSnapshot?: Partial<Listing> }
 type WorkspaceAccess = { id: string; display_name: string; region: string; role: string; groups: string[] }
 type AuthState = { user: { id: string; email: string; name: string }; workspaces: WorkspaceAccess[] }
 
@@ -53,7 +81,9 @@ function App() {
   const [view, setView] = useState<View>('portfolio')
   const [query, setQuery] = useState('')
   const [submittedQuery, setSubmittedQuery] = useState('')
-  const [selected, setSelected] = useState<Listing | null>(null)
+  // Seçili ilan kimlikle tutulur; ayrıntı her zaman güncel liste üzerinden
+  // türetilir. Böylece düzenleme/silme/durum sonrası modal bayat veri göstermez.
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [savedIds, setSavedIds] = useState<string[]>(() => readStored('burkut-demo-saved', ['BK-1052']))
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>(() => readStored('burkut-demo-searches', []))
   const [savedSearchesOpen, setSavedSearchesOpen] = useState(false)
@@ -72,6 +102,9 @@ function App() {
   const [areaMin, setAreaMin] = useState('')
   const [areaMax, setAreaMax] = useState('')
   const [loanOnly, setLoanOnly] = useState(false)
+  // Varsayılan olarak yalnızca canlı portföy görünür; satılan ve arşivdeki
+  // ilanlar bilinçli bir filtre seçimiyle açılır.
+  const [statusFilter, setStatusFilter] = useState<StatusScope>('live')
   const [selectedGroup, setSelectedGroup] = useState('')
   const [sort, setSort] = useState('En yeni')
   const [officeOpen, setOfficeOpen] = useState(false)
@@ -80,6 +113,11 @@ function App() {
   // Sunucudan gelen ilanlar tek doğru kaynaktır. İlk yükleme tamamlanana kadar
   // boş kalır; koddaki demo veri yalnızca sunucu ilk tohumlamasında kullanılır.
   const [manualListings, setManualListings] = useState<Record<string, Listing[]>>({})
+  // Izgaranın verisi sunucudan sayfalanmış gelir. `manualListings` ise tüm
+  // portföyü tutar; açılır listeler, eşleştirme ve kaydedilenler onu kullanır.
+  const [pageState, setPageState] = useState<{ key: string; items: Listing[]; total: number; nextCursor: number | null }>({ key: '', items: [], total: 0, nextCursor: null })
+  const [pageLoading, setPageLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const reloadWorkspace = () => setReloadKey((value) => value + 1)
   const [intakeOpen, setIntakeOpen] = useState(false)
@@ -108,19 +146,27 @@ function App() {
   const listings = [...(manualListings[officeId] ?? [])].map((listing) => {
     const events = simulatedEvents[`${officeId}:${listing.id}`] ?? []
     if (!events.length) return listing
+    // Zaman çizelgesi olayları en yeniden eskiye sıralıdır. Fiyatı yalnızca
+    // fiyat olayları taşır; durum olayı ilanın fiyatını değiştirmemeli.
+    const latestPriceEvent = events.find((event) => typeof event.price === 'number')
     const latest = events[0]
     return {
       ...listing,
       ...(latest.listingSnapshot ?? {}),
-      price: latest.price ?? listing.price,
+      price: latestPriceEvent?.price ?? listing.price,
       posts: listing.posts + events.length,
       groups: Array.from(new Set([...listing.groups, ...events.map((event) => event.group)])),
       history: [...events, ...listing.history],
       updated: 'Az önce',
-      poster: latest.person,
-      posterInitials: latest.posterInitials ?? listing.posterInitials,
+      poster: latestPriceEvent?.person ?? listing.poster,
+      posterInitials: latestPriceEvent?.posterInitials ?? listing.posterInitials,
     }
   })
+  // Ayrıntı modalı kimlikle açılır ve her render'da güncel listeden okunur.
+  // Sayfada olmayan bir ilan (ör. toplu kuyruktan açılan) tam listede aranır.
+  const selectedListing = selectedId
+    ? pageState.items.find((item) => item.id === selectedId) ?? listings.find((item) => item.id === selectedId) ?? null
+    : null
   const districts = Array.from(new Set(listings.map((item) => item.district)))
   const neighborhoods = Array.from(new Set(listings.filter((item) => district === 'Tümü' || item.district === district).map((item) => item.neighborhood)))
   const floors = Array.from(new Set(listings.map((item) => item.floor ?? 'Belirtilmemiş')))
@@ -164,41 +210,103 @@ function App() {
     return () => { active = false }
   }, [officeId, session?.user.id, reloadKey])
 
+  // Sunucu tarafı arama: filtreler değiştiğinde yalnızca ilk sayfa istenir.
+  // Yazarken istek fırtınasını önlemek için 250 ms bekleniyor ve önceki istek
+  // iptal ediliyor.
+  const pageKey = JSON.stringify([officeId, submittedQuery, type, propertyType, district, neighborhood, room, floor, deed, priceMin, priceMax, areaMin, areaMax, loanOnly, selectedGroup, sort, statusFilter, reloadKey])
+  useEffect(() => {
+    if (!session || savedOnly) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ limit: '48' })
+      if (submittedQuery.trim()) params.set('q', submittedQuery.trim())
+      if (type !== 'Tümü') params.set('type', type)
+      if (propertyType !== 'Tümü') params.set('property', propertyType)
+      if (district !== 'Tümü') params.set('district', district)
+      if (neighborhood !== 'Tümü') params.set('neighborhood', neighborhood)
+      if (room !== 'Tümü') params.set('rooms', room)
+      if (floor !== 'Tümü') params.set('floor', floor)
+      if (deed !== 'Tümü') params.set('deed', deed)
+      if (selectedGroup) params.set('group', selectedGroup)
+      const priceMinValue = parseNumber(priceMin)
+      const priceMaxValue = parseNumber(priceMax)
+      const areaMinValue = parseNumber(areaMin)
+      const areaMaxValue = parseNumber(areaMax)
+      if (priceMinValue !== null) params.set('minPrice', String(priceMinValue))
+      if (priceMaxValue !== null) params.set('maxPrice', String(priceMaxValue))
+      if (areaMinValue !== null) params.set('minArea', String(areaMinValue))
+      if (areaMaxValue !== null) params.set('maxArea', String(areaMaxValue))
+      if (loanOnly) params.set('loanOnly', '1')
+      const statusParam = mapStatusScopeToParam(statusFilter)
+      if (statusParam) params.set('status', statusParam)
+      if (sort === 'Fiyat: artan') params.set('sort', 'price-asc')
+      if (sort === 'Fiyat: azalan') params.set('sort', 'price-desc')
+
+      setPageLoading(true)
+      fetch(`/api/workspaces/${officeId}?${params.toString()}`, { signal: controller.signal })
+        .then(async (response) => {
+          if (!response.ok) throw new Error('Arama yapılamadı.')
+          return await response.json() as { listings: Listing[]; total: number; nextCursor: number | null }
+        })
+        .then((data) => {
+          setPageState({ key: pageKey, items: data.listings, total: data.total, nextCursor: data.nextCursor })
+        })
+        .catch((error: unknown) => {
+          if (error instanceof DOMException && error.name === 'AbortError') return
+          setNotice(error instanceof Error ? error.message : 'Arama yapılamadı.')
+        })
+        .finally(() => setPageLoading(false))
+    }, 250)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [pageKey, session, savedOnly, officeId, submittedQuery, type, propertyType, district, neighborhood, room, floor, deed, priceMin, priceMax, areaMin, areaMax, loanOnly, selectedGroup, sort, statusFilter])
+
+  const loadMore = async () => {
+    if (pageState.nextCursor === null || loadingMore) return
+    setLoadingMore(true)
+    try {
+      const next = new URLSearchParams({
+        limit: '48', cursor: String(pageState.nextCursor), ...(submittedQuery.trim() ? { q: submittedQuery.trim() } : {}),
+      })
+      if (type !== 'Tümü') next.set('type', type)
+      if (district !== 'Tümü') next.set('district', district)
+      if (neighborhood !== 'Tümü') next.set('neighborhood', neighborhood)
+      if (room !== 'Tümü') next.set('rooms', room)
+      if (propertyType !== 'Tümü') next.set('property', propertyType)
+      if (floor !== 'Tümü') next.set('floor', floor)
+      if (deed !== 'Tümü') next.set('deed', deed)
+      if (selectedGroup) next.set('group', selectedGroup)
+      if (loanOnly) next.set('loanOnly', '1')
+      const statusParam = mapStatusScopeToParam(statusFilter)
+      if (statusParam) next.set('status', statusParam)
+      if (sort === 'Fiyat: artan') next.set('sort', 'price-asc')
+      if (sort === 'Fiyat: azalan') next.set('sort', 'price-desc')
+      const response = await fetch(`/api/workspaces/${officeId}?${next.toString()}`)
+      if (!response.ok) throw new Error('Sonraki sayfa yüklenemedi.')
+      const data = await response.json() as { listings: Listing[]; total: number; nextCursor: number | null }
+      setPageState((current) => ({ key: current.key, items: [...current.items, ...data.listings], total: data.total, nextCursor: data.nextCursor }))
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Sonraki sayfa yüklenemedi.')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
   const visibleListings = useMemo(() => {
-    let items = listings.filter((item) => {
-      const rawQuery = submittedQuery.toLocaleLowerCase('tr-TR').trim()
-      const maxPriceMatch = rawQuery.match(/(\d+(?:[.,]\d+)?)\s*milyon\s*(?:alt[ıi](?:nda)?|kadar)/u)
-      const maxPrice = maxPriceMatch ? Number(maxPriceMatch[1].replace(',', '.')) * 1_000_000 : null
-      const q = rawQuery.replace(/[’']/g, ' ').replace(/[.,!?]/g, ' ')
-      const searchText = [item.title, item.property, item.city, item.district, item.neighborhood, item.rooms, item.features.join(' '), item.loan ?? '', item.deed ?? '', item.description].join(' ').toLocaleLowerCase('tr-TR')
-      const ignored = new Set(['de', 'da', 'ile', 've', 'bir', 'olan', 'icin', 'için', 'altı', 'altinda', 'altında', 'kadar', 'en', 'fazla', 'milyon', 'tl'])
-      const searchTerms = q.split(/\s+/).filter((term) => term && !ignored.has(term) && !(maxPriceMatch && /^\d+(?:[.,]\d+)?$/u.test(term)))
-      const matchesTerms = searchTerms.every((term) => searchText.includes(term))
-      const matchesPrice = maxPrice === null || item.price < maxPrice
-      const minimumPrice = parseNumber(priceMin)
-      const maximumPrice = parseNumber(priceMax)
-      const minimumArea = parseNumber(areaMin)
-      const maximumArea = parseNumber(areaMax)
-      const matchesQuery = !q || (matchesTerms && matchesPrice)
-      return matchesQuery && (!savedOnly || savedIds.includes(item.id)) && (!selectedGroup || item.groups.includes(selectedGroup)) &&
-        (minimumPrice === null || item.price >= minimumPrice) && (maximumPrice === null || item.price <= maximumPrice) &&
-        (minimumArea === null || item.area >= minimumArea) && (maximumArea === null || item.area <= maximumArea) &&
-        (!loanOnly || item.loan === 'Krediye uygun') && (type === 'Tümü' || item.type === type) &&
-        (propertyType === 'Tümü' || item.property === propertyType) && (district === 'Tümü' || item.district === district) &&
-        (neighborhood === 'Tümü' || item.neighborhood === neighborhood) && (room === 'Tümü' || item.rooms === room) &&
-        (floor === 'Tümü' || (item.floor ?? 'Belirtilmemiş') === floor) && (deed === 'Tümü' || (item.deed ?? 'Belirtilmemiş') === deed)
-    })
-    if (sort === 'Fiyat: artan') items = [...items].sort((a, b) => a.price - b.price)
-    if (sort === 'Fiyat: azalan') items = [...items].sort((a, b) => b.price - a.price)
-    return items
-  }, [listings, submittedQuery, type, propertyType, district, neighborhood, room, floor, deed, priceMin, priceMax, areaMin, areaMax, loanOnly, selectedGroup, savedOnly, savedIds, sort])
+    // "Kaydedilenler" tarayıcıdaki listeye dayanır; sunucu bu seçimi bilemez.
+    if (savedOnly) {
+      return listings
+        .filter((item) => savedIds.includes(item.id) && matchesStatusScope(item.status ?? 'active', statusFilter))
+        .sort((a, b) => sort === 'Fiyat: artan' ? a.price - b.price : sort === 'Fiyat: azalan' ? b.price - a.price : 0)
+    }
+    return pageState.items
+  }, [savedOnly, listings, savedIds, statusFilter, sort, pageState.items])
 
   const submitSearch = () => {
     setSubmittedQuery(query)
     setView('portfolio')
   }
   const toggleSaved = (id: string) => setSavedIds((items) => items.includes(id) ? items.filter((item) => item !== id) : [...items, id])
-  const clearFilters = () => { setType('Tümü'); setPropertyType('Tümü'); setDistrict('Tümü'); setNeighborhood('Tümü'); setRoom('Tümü'); setFloor('Tümü'); setDeed('Tümü'); setPriceMin(''); setPriceMax(''); setAreaMin(''); setAreaMax(''); setLoanOnly(false); setSelectedGroup(''); setSavedOnly(false); setQuery(''); setSubmittedQuery('') }
+  const clearFilters = () => { setType('Tümü'); setPropertyType('Tümü'); setDistrict('Tümü'); setNeighborhood('Tümü'); setRoom('Tümü'); setFloor('Tümü'); setDeed('Tümü'); setPriceMin(''); setPriceMax(''); setAreaMin(''); setAreaMax(''); setLoanOnly(false); setSelectedGroup(''); setSavedOnly(false); setQuery(''); setSubmittedQuery(''); setStatusFilter('live') }
   const workspaceSearches = savedSearches.filter((item) => item.workspaceId === officeId)
   const saveCurrentSearch = (event: FormEvent) => {
     event.preventDefault()
@@ -312,7 +420,6 @@ function App() {
     })
     const result = await response.json().catch(() => ({})) as { listing?: Listing; error?: string }
     if (!response.ok || !result.listing) throw new Error(result.error ?? 'İlan güncellenemedi.')
-    setSelected((current) => current && current.id === listingId ? { ...current, ...result.listing } : current)
     reloadWorkspace()
     return result.listing
   }
@@ -322,14 +429,13 @@ function App() {
     })
     const result = await response.json().catch(() => ({})) as { listing?: Listing; error?: string }
     if (!response.ok || !result.listing) throw new Error(result.error ?? 'Durum değiştirilemedi.')
-    setSelected((current) => current && current.id === listingId ? { ...current, status } : current)
     reloadWorkspace()
   }
   const deleteListing = async (listingId: string) => {
     const response = await fetch(`/api/workspaces/${officeId}/listings/${encodeURIComponent(listingId)}`, { method: 'DELETE' })
     const result = await response.json().catch(() => ({})) as { error?: string }
     if (!response.ok) throw new Error(result.error ?? 'İlan silinemedi.')
-    setSelected(null)
+    setSelectedId(null)
     reloadWorkspace()
   }
   const deleteListingMedia = async (listingId: string, mediaId: string) => {
@@ -338,7 +444,6 @@ function App() {
       const result = await response.json().catch(() => ({})) as { error?: string }
       if (!response.ok) throw new Error(result.error ?? 'Medya silinemedi.')
       const withoutMedia = (listing: Listing): Listing => listing.id === listingId ? { ...listing, media: (listing.media ?? []).filter((item) => item.id !== mediaId) } : listing
-      setSelected((current) => current ? withoutMedia(current) : null)
       setManualListings((current) => ({ ...current, [officeId]: (current[officeId] ?? []).map(withoutMedia) }))
       setSimulatedEvents((current) => {
         const next: Record<string, ShareEvent[]> = {}
@@ -387,7 +492,7 @@ function App() {
               <button className="office-switch" onClick={() => setOfficeOpen((open) => !open)}>
                 <span className="office-avatar">{office.initials}</span><span className="office-switch-copy"><small>Çalışma alanı</small><strong>{office.name}</strong></span><ChevronDown size={15} />
               </button>
-              {officeOpen && <div className="office-dropdown">{session.workspaces.map((item) => { const fixture = offices.find((candidate) => candidate.id === item.id); const initials = fixture?.initials ?? item.display_name.slice(0, 2).toLocaleUpperCase('tr-TR'); const groupCount = item.groups.length || fixture?.groupCount || 0; return <button key={item.id} className={item.id === officeId ? 'office-option active' : 'office-option'} onClick={() => { setOfficeId(item.id); setOfficeOpen(false); clearFilters(); setSelected(null) }}><span className="office-avatar">{initials}</span><span><strong>{item.display_name}</strong><small>{groupCount} kaynak grup</small></span>{item.id === officeId && <Check size={16} />}</button> })}<div className="office-dropdown-rule" />{['owner', 'admin'].includes(workspaceAccess?.role ?? '') && <button className="office-create-button" onClick={() => { setOfficeOpen(false); setWorkspaceCreateOpen(true) }}><span>+</span> Yeni çalışma alanı oluştur</button>}<button className="office-logout" onClick={() => void logout()}><ArrowLeft size={14} /> Çıkış yap · {session.user.name}</button></div>}
+              {officeOpen && <div className="office-dropdown">{session.workspaces.map((item) => { const fixture = offices.find((candidate) => candidate.id === item.id); const initials = fixture?.initials ?? item.display_name.slice(0, 2).toLocaleUpperCase('tr-TR'); const groupCount = item.groups.length || fixture?.groupCount || 0; return <button key={item.id} className={item.id === officeId ? 'office-option active' : 'office-option'} onClick={() => { setOfficeId(item.id); setOfficeOpen(false); clearFilters(); setSelectedId(null) }}><span className="office-avatar">{initials}</span><span><strong>{item.display_name}</strong><small>{groupCount} kaynak grup</small></span>{item.id === officeId && <Check size={16} />}</button> })}<div className="office-dropdown-rule" />{['owner', 'admin'].includes(workspaceAccess?.role ?? '') && <button className="office-create-button" onClick={() => { setOfficeOpen(false); setWorkspaceCreateOpen(true) }}><span>+</span> Yeni çalışma alanı oluştur</button>}<button className="office-logout" onClick={() => void logout()}><ArrowLeft size={14} /> Çıkış yap · {session.user.name}</button></div>}
             </div>
             <button className="profile-button" aria-label="Çıkış yap" title={`Çıkış yap · ${session.user.email}`} onClick={() => void logout()}><span>{session.user.name.slice(0, 2).toLocaleUpperCase('tr-TR')}</span><ChevronDown size={14} /></button>
           </div>
@@ -439,29 +544,31 @@ function App() {
               {savedSearchesOpen && <div className="saved-search-list">{workspaceSearches.length ? <><p>Arama adına basarak filtreleri geri yükleyin. Yeni içe aktarılan demo ilanları eşleşirse burada uygulama içi uyarı gösterilir.</p>{workspaceSearches.map((preset) => <div className="saved-search-row" key={preset.id}><button className="saved-search-apply" onClick={() => applySavedSearch(preset)}><strong>{preset.name}</strong><small>{[preset.query, preset.district !== 'Tümü' ? preset.district : '', preset.room !== 'Tümü' ? preset.room : '', preset.loanOnly ? 'Krediye uygun' : ''].filter(Boolean).join(' · ') || 'Filtre yok'}</small></button><button className="saved-search-delete" aria-label={`${preset.name} aramasını sil`} onClick={() => setSavedSearches((items) => items.filter((item) => item.id !== preset.id))}><X size={14} /></button></div>)}</> : <p>Bu çalışma alanında kayıtlı arama yok. Filtrelerinizi seçip kaydedin.</p>}</div>}
             </section>
 
-            <section className="results-toolbar"><div className="results-title"><div><h2>{savedOnly ? 'Kaydedilen ilanlar' : selectedGroup ? `${selectedGroup} ilanları` : 'Portföy ilanları'} <span>{visibleListings.length}</span></h2><p>{submittedQuery ? `“${submittedQuery}” araması için sonuçlar` : 'Gruplardan bulunan, tekrarları birleştirilmiş ilanlar'}</p></div></div><div className="toolbar-actions"><button className={`mobile-filter ${filterOpen ? 'active' : ''}`} onClick={() => setFilterOpen(!filterOpen)}><SlidersHorizontal size={16} /> Filtreler</button><div className="dedupe-badge"><Layers2 size={14} /><span>Tekrarlar ayıklandı</span></div><label className="sort-control"><ArrowDownUp size={15} /><select value={sort} onChange={(e) => setSort(e.target.value)}><option>En yeni</option><option>Fiyat: artan</option><option>Fiyat: azalan</option></select><ChevronDown size={14} /></label></div></section>
+            <section className="results-toolbar"><div className="results-title"><div><h2>{savedOnly ? 'Kaydedilen ilanlar' : selectedGroup ? `${selectedGroup} ilanları` : statusFilter === 'sold' ? 'Satılan ilanlar' : statusFilter === 'archived' ? 'Arşivdeki ilanlar' : statusFilter === 'all' ? 'Tüm ilanlar' : 'Portföy ilanları'} <span>{savedOnly ? visibleListings.length : pageState.total}</span></h2><p>{submittedQuery ? `“${submittedQuery}” araması için sonuçlar` : statusFilter === 'live' ? 'Gruplardan bulunan, tekrarları birleştirilmiş ilanlar' : 'Seçili durumdaki ilanlar; portföye dönmek için durum filtresini değiştirin'}</p></div></div><div className="toolbar-actions"><button className={`mobile-filter ${filterOpen ? 'active' : ''}`} onClick={() => setFilterOpen(!filterOpen)}><SlidersHorizontal size={16} /> Filtreler</button><label className="status-scope-control">Durum<select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusScope)} aria-label="İlan durumu filtresi"><option value="live">Canlı portföy</option><option value="sold">Satılanlar</option><option value="archived">Arşiv</option><option value="all">Tümü</option></select><ChevronDown size={13} /></label><div className="dedupe-badge"><Layers2 size={14} /><span>Tekrarlar ayıklandı</span></div><label className="sort-control"><ArrowDownUp size={15} /><select value={sort} onChange={(e) => setSort(e.target.value)}><option>En yeni</option><option>Fiyat: artan</option><option>Fiyat: azalan</option></select><ChevronDown size={14} /></label></div></section>
             {(selectedGroup || savedOnly) && <div className="active-context"><span>{savedOnly ? 'Sadece kaydettiklerim' : `Kaynak grup: ${selectedGroup}`}</span><button onClick={() => { setSelectedGroup(''); setSavedOnly(false) }}>Kaldır <X size={12} /></button></div>}
             {filterOpen && <section className="mobile-filter-panel"><label className="filter-label">İlan türü<select value={type} onChange={(e) => setType(e.target.value)}><option>Tümü</option><option>Satılık</option><option>Kiralık</option></select></label><label className="filter-label">Emlak türü<select value={propertyType} onChange={(e) => setPropertyType(e.target.value)}><option>Tümü</option><option>Daire</option><option>Villa</option></select></label><label className="filter-label">İlçe<select value={district} onChange={(e) => { setDistrict(e.target.value); setNeighborhood('Tümü') }}><option>Tümü</option>{districts.map((item) => <option key={item}>{item}</option>)}</select></label><label className="filter-label">Mahalle<select value={neighborhood} onChange={(e) => setNeighborhood(e.target.value)}><option>Tümü</option>{neighborhoods.map((item) => <option key={item}>{item}</option>)}</select></label><label className="filter-label">Oda sayısı<select value={room} onChange={(e) => setRoom(e.target.value)}><option>Tümü</option>{Array.from(new Set(listings.map((item) => item.rooms))).sort().map((item) => <option key={item}>{item}</option>)}</select></label><label className="filter-label">Kat<select value={floor} onChange={(e) => setFloor(e.target.value)}><option>Tümü</option>{floors.map((item) => <option key={item}>{item}</option>)}</select></label><label className="filter-label">Tapu<select value={deed} onChange={(e) => setDeed(e.target.value)}><option>Tümü</option>{deeds.map((item) => <option key={item}>{item}</option>)}</select></label><div className="filter-label">Fiyat (₺)<div className="range-inputs"><input value={priceMin} onChange={(e) => setPriceMin(e.target.value)} inputMode="numeric" placeholder="En az" aria-label="En düşük fiyat" /><input value={priceMax} onChange={(e) => setPriceMax(e.target.value)} inputMode="numeric" placeholder="En çok" aria-label="En yüksek fiyat" /></div></div><div className="filter-label">Alan (m²)<div className="range-inputs"><input value={areaMin} onChange={(e) => setAreaMin(e.target.value)} inputMode="numeric" placeholder="En az" aria-label="En düşük metrekare" /><input value={areaMax} onChange={(e) => setAreaMax(e.target.value)} inputMode="numeric" placeholder="En çok" aria-label="En yüksek metrekare" /></div></div><label className="check-filter"><input type="checkbox" checked={loanOnly} onChange={(e) => setLoanOnly(e.target.checked)} /><span>Krediye uygun</span></label></section>}
 
+            {pageLoading && !savedOnly ? <p className="results-loading" role="status">İlanlar yükleniyor…</p> : null}
             {visibleListings.length ? <section className="listing-grid">{visibleListings.map((listing, index) => <article className="listing-card" key={listing.id} style={{ animationDelay: `${index * 55}ms` }}>
               <div className="card-image" style={{ backgroundImage: `url("${listing.media?.find((item) => item.type === 'image')?.url ?? listing.image}")` }}>
-                <button className="card-image-open" onClick={() => setSelected(listing)} aria-label={`${listing.title} ilanını aç`} /><div className="image-shade" /><span className={`type-pill ${listing.type === 'Kiralık' ? 'rent' : ''}`}>{listing.type}</span><button className={`save-button ${savedIds.includes(listing.id) ? 'saved' : ''}`} onClick={(e) => { e.stopPropagation(); toggleSaved(listing.id) }} aria-label="İlanı kaydet"><Heart size={17} fill={savedIds.includes(listing.id) ? 'currentColor' : 'none'} /></button>
+                <button className="card-image-open" onClick={() => setSelectedId(listing.id)} aria-label={`${listing.title} ilanını aç`} /><div className="image-shade" /><span className={`type-pill ${listing.type === 'Kiralık' ? 'rent' : ''}`}>{listing.type}</span><button className={`save-button ${savedIds.includes(listing.id) ? 'saved' : ''}`} onClick={(e) => { e.stopPropagation(); toggleSaved(listing.id) }} aria-label="İlanı kaydet"><Heart size={17} fill={savedIds.includes(listing.id) ? 'currentColor' : 'none'} /></button>
                 {listing.posts > 1 && <span className="repeat-pill"><Layers2 size={12} /> {listing.posts} paylaşım · tek ilan</span>}
               </div>
-              <button className="card-body" onClick={() => setSelected(listing)}><div className="card-location"><MapPin size={13} /> {listing.neighborhood}, {listing.district}</div><h3>{listing.title}</h3><div className="card-specs"><span><Home size={14} /> {listing.rooms}</span><i /><span>{listing.area} m²</span><i /><span>{listing.floor ?? 'Kat bilgisi yok'}</span></div><div className="card-bottom"><strong>{formatPrice(listing.price, listing.type)}</strong><span className="card-time"><Clock3 size={12} /> {listing.updated}</span></div><div className="card-sources"><span className="avatar-stack"><i>{listing.posterInitials}</i><i><MessageCircle size={10} /></i></span><span>{listing.groups.length} grupta bulundu</span><span className="card-arrow"><ArrowRight size={15} /></span></div></button>
-            </article>)}</section> : <div className="empty-state"><span className="empty-icon"><Search size={21} /></span><h3>{selectedGroup ? 'Bu gruptan henüz eşleşen ilan yok' : savedOnly ? 'Henüz kaydedilmiş ilan yok' : 'Bu aramayla eşleşen ilan yok'}</h3><p>{selectedGroup ? 'Grup akışı izleniyor; yeni bir ilan eşleştiğinde bu portföyde görünecek.' : savedOnly ? 'İlan kartlarındaki kalp simgesiyle portföyünüze kaydedin.' : 'Arama kelimesini veya filtreleri değiştirip tekrar deneyin.'}</p><button className="secondary-button" onClick={clearFilters}>Filtreleri temizle</button></div>}
+              <button className="card-body" onClick={() => setSelectedId(listing.id)}><div className="card-location"><MapPin size={13} /> {listing.neighborhood}, {listing.district}</div><h3>{listing.title}</h3><div className="card-specs"><span><Home size={14} /> {listing.rooms}</span><i /><span>{listing.area} m²</span><i /><span>{listing.floor ?? 'Kat bilgisi yok'}</span></div><div className="card-bottom"><strong>{formatPrice(listing.price, listing.type)}</strong><span className="card-time"><Clock3 size={12} /> {listing.updated}</span></div><div className="card-sources"><span className="avatar-stack"><i>{listing.posterInitials}</i><i><MessageCircle size={10} /></i></span><span>{listing.groups.length} grupta bulundu</span><span className="card-arrow"><ArrowRight size={15} /></span></div></button>
+            </article>)}</section> : <div className="empty-state"><span className="empty-icon"><Search size={21} /></span><h3>{selectedGroup ? 'Bu gruptan henüz eşleşen ilan yok' : savedOnly ? 'Henüz kaydedilmiş ilan yok' : statusFilter === 'sold' ? 'Satılan ilan yok' : statusFilter === 'archived' ? 'Arşivde ilan yok' : 'Bu aramayla eşleşen ilan yok'}</h3><p>{selectedGroup ? 'Grup akışı izleniyor; yeni bir ilan eşleştiğinde bu portföyde görünecek.' : savedOnly ? 'İlan kartlarındaki kalp simgesiyle portföyünüze kaydedin.' : statusFilter === 'sold' || statusFilter === 'archived' ? 'Bir ilanı satıldı ya da arşivde olarak işaretlediğinizde burada listelenir.' : 'Arama kelimesini veya filtreleri değiştirip tekrar deneyin.'}</p><button className="secondary-button" onClick={clearFilters}>Filtreleri temizle</button></div>}
 
-            <div className="bottom-summary"><span><span className="summary-check"><Check size={12} /></span> Tekrarlanan paylaşımlar otomatik birleştirilir</span><span>Son 24 saatte <strong>18 yeni ilan</strong> bulundu</span></div>
+            {!savedOnly && pageState.nextCursor !== null && <div className="load-more-row"><button className="secondary-button load-more" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? 'Yükleniyor…' : `Daha fazla ilan yükle (${pageState.total - visibleListings.length} kaldı)`}</button></div>}
+            <div className="bottom-summary"><span><span className="summary-check"><Check size={12} /></span> Tekrarlanan paylaşımlar otomatik birleştirilir</span><span>{savedOnly ? `${visibleListings.length} kaydedilmiş ilan` : `${visibleListings.length} / ${pageState.total} ilan gösteriliyor`}</span></div>
           </> : view === 'groups' ? <GroupsView officeName={office.name} groupCount={office.groupCount} sourceGroups={office.groups} listings={listings} repeatCount={repeatedTotal} latestRepeat={latestRepeat} onRepeat={simulateRepeat} onSelectGroup={(group) => { setView('portfolio'); setSavedOnly(false); setQuery(''); setSubmittedQuery(''); setSelectedGroup(group) }} /> : <TeamView workspaceId={officeId} workspaceName={office.name} role={workspaceAccess?.role ?? 'member'} groups={office.groups} onGroupsChange={(groups) => setSession((current) => current ? { ...current, workspaces: current.workspaces.map((item) => item.id === officeId ? { ...item, groups } : item) } : current)} />}
           <footer className="footer"><span>© 2026 Bürküt GYO</span><span>Portföyünüz için daha akıllı bir yol.</span><span>Güvenli alan <ShieldCheck size={13} /></span></footer>
         </main>
       </div>
 
       {notice && <div className="toast"><span className="toast-check"><Check size={14} /></span>{notice}<button onClick={() => setNotice('')} aria-label="Bildirimi kapat"><X size={15} /></button></div>}
-      {batchImportOpen && <WhatsAppExportReview groups={office.groups} listings={listings} messages={batchMessages} onMessagesChange={setBatchMessages} onClose={() => setBatchImportOpen(false)} onChoose={(message, group, suggestedListingId) => { setIntakePrefill({ ...message, group, suggestedListingId }); setIntakeOpen(true) }} onViewListing={(listing) => { setBatchImportOpen(false); setSelected(listing) }} />}
+      {batchImportOpen && <WhatsAppExportReview groups={office.groups} listings={listings} messages={batchMessages} onMessagesChange={setBatchMessages} onClose={() => setBatchImportOpen(false)} onChoose={(message, group, suggestedListingId) => { setIntakePrefill({ ...message, group, suggestedListingId }); setIntakeOpen(true) }} onViewListing={(listing) => { setBatchImportOpen(false); setSelectedId(listing.id) }} />}
       {intakeOpen && <ListingIntake groups={office.groups} listings={listings} prefill={intakePrefill} onClose={() => { setIntakeOpen(false); setIntakePrefill(null) }} onSave={saveImportedListing} />}
       {workspaceCreateOpen && <WorkspaceCreate onClose={() => setWorkspaceCreateOpen(false)} onCreated={(next, id) => { setSession(next); setOfficeId(id); setWorkspaceCreateOpen(false); setView('portfolio'); setNotice('Çalışma alanı oluşturuldu') }} />}
-      {selected && <ListingDetail listing={selected} onClose={() => setSelected(null)} saved={savedIds.includes(selected.id)} onSave={() => toggleSaved(selected.id)} onDeleteMedia={(mediaId) => void deleteListingMedia(selected.id, mediaId)} onUpdate={(patch, status) => updateListing(selected.id, patch, status)} onStatusChange={(status) => changeListingStatus(selected.id, status)} onDelete={() => deleteListing(selected.id)} />}
+      {selectedListing && <ListingDetail listing={selectedListing} onClose={() => setSelectedId(null)} saved={savedIds.includes(selectedListing.id)} onSave={() => toggleSaved(selectedListing.id)} onDeleteMedia={(mediaId) => void deleteListingMedia(selectedListing.id, mediaId)} onUpdate={(patch, status) => updateListing(selectedListing.id, patch, status)} onStatusChange={(status) => changeListingStatus(selectedListing.id, status)} onDelete={() => deleteListing(selectedListing.id)} />}
     </div>
   )
 }

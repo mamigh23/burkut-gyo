@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { openDatabase } from './store.mjs'
 import { seedFixtures } from './seed.mjs'
+import { filterListings, paginate } from '../shared/search.mjs'
 
 const { db, mediaDirectory } = openDatabase()
 
@@ -66,6 +67,40 @@ function hasMediaSignature(mimeType, bytes) {
 }
 
 const LISTING_STATUSES = ['active', 'reserved', 'sold', 'rented', 'withdrawn', 'archived']
+
+const STATUS_LABELS = { active: 'Aktif', reserved: 'Rezerve', sold: 'Satıldı', rented: 'Kiralandı', withdrawn: 'Çekildi', archived: 'Arşivde' }
+
+function nowLabel() {
+  return new Date().toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+// Durum ve fiyat değişiklikleri paylaşım geçmişine aynı olay biçimiyle düşer;
+// böylece ilanın zaman çizelgesi tek yerden okunur.
+function statusEvent(listing, status) {
+  return {
+    date: nowLabel(),
+    label: `Durum değişti · ${STATUS_LABELS[status]}`,
+    value: STATUS_LABELS[status],
+    group: listing.groups?.[0] ?? 'Portföy',
+    person: listing.poster ?? 'Danışman',
+    kind: 'status',
+    status,
+  }
+}
+
+function priceEvent(session, listing, previousPrice) {
+  return {
+    date: nowLabel(),
+    label: 'Fiyat güncellendi',
+    value: new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', maximumFractionDigits: 0 }).format(Number(listing.price)),
+    group: listing.groups?.[0] ?? 'Portföy',
+    person: session?.user?.display_name ?? 'Danışman',
+    price: Number(listing.price),
+    previousPrice: Number(previousPrice),
+    kind: 'price',
+    listingSnapshot: snapshotListing(listing),
+  }
+}
 
 // Düzenlemede izin verilen alanlar; kimlik ve geçmiş sunucuda korunur.
 const EDITABLE_LISTING_FIELDS = ['title', 'description', 'price', 'rooms', 'area', 'netArea', 'floor', 'features', 'deed', 'loan', 'assessed', 'property', 'poster']
@@ -359,7 +394,13 @@ export function createApiHandler() {
               db.exec('BEGIN IMMEDIATE')
               try {
                 upsertListing.run(workspaceId, listingId, JSON.stringify(updated), 1)
-                setListingStatus.run(newStatus, workspaceId, listingId)
+                if (newStatus !== row.status) {
+                  setListingStatus.run(newStatus, workspaceId, listingId)
+                  insertShare.run(workspaceId, listingId, JSON.stringify(statusEvent(current, newStatus)))
+                }
+                if (Number(current.price) !== Number(updated.price)) {
+                  insertShare.run(workspaceId, listingId, JSON.stringify(priceEvent(session, updated, current.price)))
+                }
                 db.exec('COMMIT')
               } catch (error) { db.exec('ROLLBACK'); throw error }
               return send(res, 200, { listing: { ...updated, status: newStatus } })
@@ -368,7 +409,12 @@ export function createApiHandler() {
               const body = await readJson(req)
               const status = body.status
               if (!LISTING_STATUSES.includes(status)) return send(res, 400, { error: 'Geçersiz ilan durumu.' })
-              setListingStatus.run(status, workspaceId, listingId)
+              db.exec('BEGIN IMMEDIATE')
+              try {
+                setListingStatus.run(status, workspaceId, listingId)
+                if (status !== row.status) insertShare.run(workspaceId, listingId, JSON.stringify(statusEvent(current, status)))
+                db.exec('COMMIT')
+              } catch (error) { db.exec('ROLLBACK'); throw error }
               return send(res, 200, { listing: { ...current, status } })
             }
             if (req.method === 'DELETE') {
@@ -440,8 +486,44 @@ export function createApiHandler() {
           }
 
           if (req.method === 'GET' && !resource) {
+            // Arama, filtre ve sayfalama sunucuda yapılır; istemci yalnızca
+            // ihtiyaç duyduğu sayfayı alır.
             const rows = listListings.all(workspaceId)
-            const listings = rows.map((row) => ({ ...JSON.parse(row.payload), status: row.status }))
+            const parsed = rows.map((row) => ({ ...JSON.parse(row.payload), status: row.status }))
+            const statusParam = url.searchParams.get('status')
+            const statuses = statusParam ? statusParam.split(',').filter((value) => LISTING_STATUSES.includes(value)) : undefined
+            const numberParam = (name) => {
+              const value = url.searchParams.get(name)
+              if (!value) return null
+              const parsed = Number(value)
+              return Number.isFinite(parsed) ? parsed : null
+            }
+            const sortParam = url.searchParams.get('sort')
+            const filtered = filterListings(parsed, {
+              q: url.searchParams.get('q') ?? '',
+              type: url.searchParams.get('type') ?? undefined,
+              property: url.searchParams.get('property') ?? undefined,
+              district: url.searchParams.get('district') ?? undefined,
+              neighborhood: url.searchParams.get('neighborhood') ?? undefined,
+              rooms: url.searchParams.get('rooms') ?? undefined,
+              floor: url.searchParams.get('floor') ?? undefined,
+              deed: url.searchParams.get('deed') ?? undefined,
+              minPrice: numberParam('minPrice'),
+              maxPrice: numberParam('maxPrice'),
+              minArea: numberParam('minArea'),
+              maxArea: numberParam('maxArea'),
+              loanOnly: url.searchParams.get('loanOnly') === '1',
+              group: url.searchParams.get('group') ?? undefined,
+              statuses,
+              sort: sortParam === 'price-asc' || sortParam === 'price-desc' ? sortParam : 'newest',
+            })
+            const cursorParam = Number(url.searchParams.get('cursor') ?? '0')
+            const limitParam = Number(url.searchParams.get('limit') ?? '0')
+            const paged = limitParam > 0
+              ? paginate(filtered, Number.isFinite(cursorParam) ? cursorParam : 0, Math.min(limitParam, 200))
+              : { items: filtered, total: filtered.length, nextCursor: null }
+            const listings = paged.items
+            const listingIds = new Set(listings.map((item) => item.id))
             const events = {}
             const mediaByListing = new Map()
             for (const row of listMedia.all(workspaceId)) {
@@ -452,12 +534,15 @@ export function createApiHandler() {
             }
             for (const listing of listings) listing.media = mediaByListing.get(listing.id) ?? []
             for (const row of listShares.all(workspaceId)) {
+              if (!listingIds.has(row.listing_id)) continue
               const key = `${workspaceId}:${row.listing_id}`
               const event = JSON.parse(row.payload)
               if (event.listingSnapshot) event.listingSnapshot.media = mediaByListing.get(row.listing_id) ?? []
               ;(events[key] ??= []).push(event)
             }
-            return send(res, 200, { listings, events })
+            // Sınırsız istek (filtresiz) tüm portföyü verir; ekranlar arası
+            // paylaşılan yardımcı veriler (grup sayıları, eşleştirme) için de kullanılır.
+            return send(res, 200, { listings, events, total: paged.total, nextCursor: paged.nextCursor })
           }
 
           if (req.method === 'GET' && resource === 'members') {

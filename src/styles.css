@@ -162,6 +162,8 @@ h1 { margin-bottom: 7px; color: #1d2722; font: 700 29px 'Manrope', sans-serif; l
 .dedupe-badge { display: flex; align-items: center; gap: 5px; padding: 7px 9px; border: 1px solid #dfe9e2; border-radius: 7px; color: #5f806a; background: #f8fbf8; font-size: 9px; }
 .sort-control { height: 31px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 1px solid #e3e8e4; border-radius: 7px; color: #858f89; background: #fff; }
 .sort-control select { width: 95px; appearance: none; border: 0; outline: 0; color: #5a655e; background: transparent; font-size: 9px; cursor: pointer; }
+.status-scope-control { height: 31px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 1px solid #e3e8e4; border-radius: 7px; color: #858f89; background: #fff; font-size: 9px; }
+.status-scope-control select { width: 92px; appearance: none; border: 0; outline: 0; color: #5a655e; background: transparent; font-size: 9px; cursor: pointer; }
 .mobile-filter { display: none; }
 .mobile-filter-panel { display: none; }
 .listing-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 15px; }

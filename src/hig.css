@@ -1,0 +1,906 @@
+/* ============================================================================
+   Apple Human Interface Guidelines katmanı
+   Bu dosya styles.css'ten sonra yüklenir ve onun üzerine yazar.
+
+   Her kuralın yanındaki [HIG: sayfa] notu, kararın alındığı sayfayı gösterir.
+   Kaynak JSON: developer.apple.com/tutorials/data/design/human-interface-guidelines/
+   ========================================================================== */
+
+:root {
+  /* ---- Tipografi ----------------------------------------------------------
+     [HIG: typography] "Apple provides two typeface families… San Francisco (SF)
+     is a sans serif typeface family". Sistem fontu, işletim sisteminin
+     erişilebilirlik ayarlarına (metin boyutu, kalınlık) kendiliğinden uyar.
+     Ölçek doğrudan macOS tablosundan: Large Title 31/38, Title 1 25/31,
+     Title 2 19/24, Title 3 17/22, Headline 14/19, Body 14/19, Callout 13/18,
+     Subhead 12/16, Footnote 12/16, Caption 1 11/13, Caption 2 11/13. */
+  --font-system: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, 'Segoe UI Variable Text', 'Segoe UI', Roboto, sans-serif;
+  --font-rounded: ui-rounded, -apple-system, 'SF Pro Rounded', system-ui, sans-serif;
+
+  --text-large-title: 31px;  --leading-large-title: 38px;
+  --text-title-1: 25px;      --leading-title-1: 31px;
+  --text-title-2: 19px;      --leading-title-2: 24px;
+  --text-title-3: 17px;      --leading-title-3: 22px;
+  --text-headline: 14px;     --leading-headline: 19px;
+  --text-body: 14px;         --leading-body: 19px;
+  --text-callout: 13px;      --leading-callout: 18px;
+  --text-subhead: 12px;      --leading-subhead: 16px;
+  --text-footnote: 12px;     --leading-footnote: 16px;
+  --text-caption-1: 11px;    --leading-caption-1: 13px;
+  --text-caption-2: 11px;    --leading-caption-2: 13px;
+
+  /* ---- Renkler -----------------------------------------------------------
+     [HIG: color] "When possible, use system colors, which already define
+     variants for all these contexts" — açık, koyu ve artırılmış kontrast.
+     Burada iOS/macOS sistem renklerinin eşdeğerleri tanımlanıyor; marka
+     rengi (yeşil) yalnızca vurgu ve etkileşim için kullanılıyor.
+     [HIG: color] "Avoid using the same color to mean different things." */
+  --label: #000;
+  --label-secondary: rgba(60, 60, 67, .6);
+  --label-tertiary: rgba(60, 60, 67, .3);
+  --label-quaternary: rgba(60, 60, 67, .18);
+  --placeholder: rgba(60, 60, 67, .3);
+  --separator: rgba(60, 60, 67, .29);
+  --separator-opaque: #c6c6c8;
+  --fill-primary: rgba(120, 120, 128, .2);
+  --fill-secondary: rgba(120, 120, 128, .16);
+  --fill-tertiary: rgba(118, 118, 128, .12);
+
+  --system-background: #fff;
+  --secondary-system-background: #f2f2f7;
+  --tertiary-system-background: #fff;
+  --system-grouped-background: #f2f2f7;
+  --secondary-system-grouped-background: #fff;
+
+  --system-green: #248a3d;
+  --system-blue: #007aff;
+  --system-orange: #c93400;
+  --system-red: #d70015;
+  --system-teal: #0071a4;
+  --system-indigo: #3634a3;
+  --system-brown: #a2845e;
+
+  /* Vurgu rengi marka yeşili; sistem yeşiline yakın tutuluyor ki
+     "krediye uygun" gibi durum bilgileriyle aynı dili konuşsun. */
+  --accent: var(--system-green);
+  --accent-soft: rgba(36, 138, 61, .12);
+
+  /* ---- Materyal ----------------------------------------------------------
+     [HIG: materials] "Materials help visually separate foreground elements,
+     such as text and controls, from background elements." Çubuklar yarı
+     saydam; içerik altlarından görünür. */
+  --material-bar: rgba(255, 255, 255, .78);
+  --material-overlay: rgba(250, 250, 252, .82);
+  --material-thick: rgba(255, 255, 255, .94);
+  --material-blur: saturate(180%) blur(20px);
+
+  /* ---- Ölçü ---------------------------------------------------------------
+     [HIG: layout] "Align elements to make them easier to scan" — 8 pt ızgara.
+     [HIG: layout] "Group related items… use negative space, container shapes,
+     or separator lines". */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  --radius-small: 6px;
+  --radius-medium: 10px;
+  --radius-large: 14px;
+  --radius-card: 16px;
+
+  /* [HIG: buttons] Dokunma hedefi: Regular 44 pt (iOS) / macOS'ta 28 pt.
+     Web'de masaüstü için 28–32, dar ekranda 44 kullanılıyor. */
+  --control-height: 32px;
+  --control-height-touch: 44px;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .06);
+  --shadow-2: 0 4px 14px rgba(0, 0, 0, .08);
+  --shadow-3: 0 18px 48px rgba(0, 0, 0, .18);
+}
+
+/* [HIG: color] Koyu görünümde sistem renkleri kendi varyantlarını taşır. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --label: #fff;
+    --label-secondary: rgba(235, 235, 245, .6);
+    --label-tertiary: rgba(235, 235, 245, .3);
+    --label-quaternary: rgba(235, 235, 245, .18);
+    --placeholder: rgba(235, 235, 245, .3);
+    --separator: rgba(84, 84, 88, .6);
+    --separator-opaque: #38383a;
+    --fill-primary: rgba(120, 120, 128, .36);
+    --fill-secondary: rgba(120, 120, 128, .32);
+    --fill-tertiary: rgba(118, 118, 128, .24);
+
+    --system-background: #000;
+    --secondary-system-background: #1c1c1e;
+    --tertiary-system-background: #2c2c2e;
+    --system-grouped-background: #000;
+    --secondary-system-grouped-background: #1c1c1e;
+
+    --system-green: #30d158;
+    --system-blue: #0a84ff;
+    --system-orange: #ff9f0a;
+    --system-red: #ff453a;
+    --system-teal: #40c8e0;
+    --system-indigo: #5e5ce6;
+    --system-brown: #ac8e68;
+
+    --accent: var(--system-green);
+    --accent-soft: rgba(48, 209, 88, .16);
+
+    --material-bar: rgba(28, 28, 30, .78);
+    --material-overlay: rgba(28, 28, 30, .84);
+    --material-thick: rgba(28, 28, 30, .94);
+
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, .5);
+    --shadow-2: 0 4px 14px rgba(0, 0, 0, .55);
+    --shadow-3: 0 18px 48px rgba(0, 0, 0, .7);
+  }
+}
+
+/* Artırılmış kontrast: [HIG: color] "With the Increase Contrast setting turned
+   on, the color differences become far more apparent." */
+@media (prefers-contrast: more) {
+  :root {
+    --label-secondary: rgba(60, 60, 67, .8);
+    --label-tertiary: rgba(60, 60, 67, .55);
+    --separator: rgba(60, 60, 67, .55);
+  }
+}
+
+/* ---------------------------------------------------------------- Temel ---- */
+
+body {
+  /* [HIG: typography] "In general, avoid light font weights… prefer Regular,
+     Medium, Semibold, or Bold". Taban ağırlık 400. */
+  font-family: var(--font-system);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  font-weight: 400;
+  color: var(--label);
+  background: var(--system-grouped-background);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* [HIG: typography] "Use font sizes that most people can read easily" —
+   minimum okunabilir boyut Caption 1 (11 pt). Eski arayüzde 9 px metinler
+   vardı; hepsi en az 11 px'e çıkarıldı. */
+.app-shell, .app-shell button, .app-shell input, .app-shell select, .app-shell textarea {
+  font-family: var(--font-system);
+  color: var(--label);
+}
+
+.app-shell small,
+.app-shell .sidebar-label,
+.app-shell .eyebrow,
+.app-shell .nav-count,
+.app-shell .brand-copy small,
+.app-shell .office-switch-copy small,
+.app-shell .heading-meta small,
+.app-shell .source-status small,
+.app-shell .demo-note small,
+.app-shell .help-link,
+.app-shell .card-time,
+.app-shell .timeline-meta,
+.app-shell .listing-id,
+.app-shell .text-button,
+.app-shell .quick-label,
+.app-shell .source-list-label,
+.app-shell .edit-hint,
+.app-shell .field-hint,
+.app-shell .auth-disclaimer,
+.app-shell .batch-instructions small,
+.app-shell .team-hint,
+.app-shell .footer {
+  font-size: var(--text-caption-1);
+  line-height: var(--leading-caption-1);
+}
+
+/* [HIG: typography] "Adjust font weight, size, and color as needed to
+   emphasize important information and help people visualize hierarchy."
+   Başlık ölçeği doğrudan sistem basamaklarına oturuyor. */
+h1, .page-heading-row h1 {
+  font-family: var(--font-system);
+  font-size: var(--text-title-1);
+  line-height: var(--leading-title-1);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--label);
+}
+
+.results-title h2, .team-panel-heading h2, .detail-section h3 {
+  font-family: var(--font-system);
+  font-size: var(--text-title-3);
+  line-height: var(--leading-title-3);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--label);
+}
+
+.card-body h3, .empty-state h3, .detail-content > h2 {
+  font-family: var(--font-system);
+  font-size: var(--text-headline);
+  line-height: var(--leading-headline);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.detail-content > h2 { font-size: var(--text-title-2); line-height: var(--leading-title-2); font-weight: 700; }
+
+.page-heading-row p, .results-title p, .team-panel-heading p, .detail-location, .card-location {
+  font-size: var(--text-callout);
+  line-height: var(--leading-callout);
+  color: var(--label-secondary);
+}
+
+.brand-copy strong, .brand-mark, .card-bottom > strong, .detail-price-row > strong, .quick-card > strong, .group-listings strong, .office-option strong, .source-status strong, .demo-note strong, .heading-meta strong {
+  font-family: var(--font-system);
+  letter-spacing: -0.01em;
+}
+
+.brand-copy strong { font-size: var(--text-title-3); font-weight: 700; letter-spacing: -0.02em; }
+.brand-mark { font-size: 20px; font-weight: 700; letter-spacing: -0.03em; }
+
+/* Fiyat: sayısal okunabilirlik için tabular rakamlar.
+   [HIG: typography] vurgu için ağırlık ve boyut farkı kullanılıyor. */
+.card-bottom > strong, .detail-price-row > strong, .quick-card > strong, .timeline-price {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+.card-bottom > strong { font-size: var(--text-title-3); font-weight: 600; }
+.detail-price-row > strong { font-size: var(--text-title-1); font-weight: 700; letter-spacing: -0.02em; }
+
+/* Arayüz genelinde eski 9–10 px gövde metinleri 13 px'e taşınıyor. */
+.nav-link, .office-option small, .filter-label, .check-filter, .connection-copy strong,
+.connection-copy span, .card-sources, .type-pill, .save-search-form label,
+.saved-search-apply strong, .saved-search-apply small, .saved-search-list p,
+.team-row, .member-avatar, .role-badge, .team-form label, .intake-field,
+.intake-footer, .batch-message-meta, .batch-summary, .batch-status-filters button,
+.batch-message p, .batch-message-actions button, .detail-actions button,
+.status-control, .delete-confirm, .listing-edit-actions button, .search-hint,
+.suggestion-row button, .saved-search-actions button, .status-pill,
+.status-scope-control, .sort-control, .dedupe-badge, .mobile-filter,
+.source-group-row strong, .source-group-row small, .merged-note,
+.post-row strong, .poster-row strong, .detail-tabs button, .spec-cell span,
+.feature-list span, .finance-grid span, .finance-grid strong, .contact-button,
+.connection-state, .group-name strong, .group-name span, .group-activity,
+.group-listings small, .demo-panel-copy strong, .demo-panel-copy span,
+.group-tabs button, .group-search input, .integration-note p,
+.auth-form label, .auth-form input, .auth-form button, .auth-title p,
+.auth-demo-note, .invite-link, .pending-row, .team-group-list span,
+.team-group-form label, .batch-field, .batch-controls label, .batch-pagination {
+  font-size: var(--text-callout);
+  line-height: var(--leading-callout);
+}
+
+/* Küçük yardımcı metinler Caption 1'de kalır; hiçbiri 11 px'in altına inmez. */
+.app-shell { font-size: var(--text-body); }
+
+/* ------------------------------------------------------------- Materyal ---- */
+
+/* [HIG: materials] "Liquid Glass forms a distinct functional layer for controls
+   and navigation elements — like tab bars and sidebars — that floats above the
+   content layer." Çubuklar yarı saydam ve bulanık; içerik altlarından akar. */
+.topbar {
+  background: var(--material-bar);
+  -webkit-backdrop-filter: var(--material-blur);
+  backdrop-filter: var(--material-blur);
+  border-bottom: 1px solid var(--separator);
+  box-shadow: none;
+}
+
+/* [HIG: layout] "Differentiate controls from content." Sidebar içerik katmanında
+   değil, ayrı bir yüzeyde duruyor. */
+.sidebar { background: transparent; }
+
+/* [HIG: materials] Modal ve modal benzeri yüzeyler: overlay materyali. */
+.modal-backdrop, .intake-backdrop, .batch-backdrop {
+  background: rgba(0, 0, 0, .28);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.detail-modal, .team-modal, .intake-modal, .batch-modal {
+  background: var(--system-background);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-3);
+}
+.office-dropdown, .toast {
+  background: var(--material-thick);
+  -webkit-backdrop-filter: var(--material-blur);
+  backdrop-filter: var(--material-blur);
+  border: 1px solid var(--separator);
+  box-shadow: var(--shadow-2);
+}
+
+/* ------------------------------------------------------------- Listeler ---- */
+
+/* [HIG: lists-and-tables] "Keep item text succinct so row content is comfortable
+   to read." + "Provide appropriate feedback when people select a list item."
+   Gezinme satırları: 44 pt yükseklik (dokunma hedefi), seçili satır kalıcı
+   olarak vurgulanır (hiyerarşide nerede olduğunu gösterir). */
+.nav-link {
+  min-height: var(--control-height-touch);
+  padding: 10px 12px;
+  border-radius: var(--radius-medium);
+  color: var(--label);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
+.nav-link > svg { color: var(--label-secondary); }
+.nav-link.selected {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.nav-link.selected > svg { color: var(--accent); }
+.nav-link:hover:not(.selected) { background: var(--fill-tertiary); }
+.nav-count { color: var(--label-secondary); font-variant-numeric: tabular-nums; }
+
+/* Ayırıcılar sistem ayırıcı rengi; [HIG: lists-and-tables] satırlar arasında
+   ince çizgi, grup içi ilişkiyi gösterir. */
+.sidebar-rule, .office-dropdown-rule, .source-separator, .detail-tabs,
+.spec-cell, .spec-grid, .team-row, .pending-row, .saved-search-row,
+.batch-message, .card-image { border-color: var(--separator); }
+
+/* --------------------------------------------------------------- Arama ---- */
+
+/* [HIG: search-fields] "A search field is an editable text field that displays a
+   Search icon, a Clear button, and placeholder text." Arama alanı yuvarlatılmış
+   sistem arama alanı görünümünde; yazarken arama başlar. */
+.search-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-touch);
+  padding: 0 6px 0 14px;
+  border: 1px solid var(--separator);
+  border-radius: 12px;
+  background: var(--fill-tertiary);
+}
+.search-control:focus-within {
+  border-color: var(--accent);
+  background: var(--system-background);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.search-control input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: 0;
+  outline: 0;
+  color: var(--label);
+  background: transparent;
+  font-size: var(--text-body);
+}
+.search-control input::placeholder { color: var(--placeholder); }
+.search-lens { color: var(--label-secondary); }
+.search-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-height-touch);
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  color: #fff;
+  background: var(--accent);
+  font-size: var(--text-body);
+  font-weight: 600;
+  cursor: pointer;
+}
+.search-button:hover { filter: brightness(1.06); }
+
+/* [HIG: search-fields] "Consider letting people filter search results… use a
+   scope bar in the search results content area." Durum filtresi bir kapsam
+   çubuğu olarak, sonuç alanının üstünde duruyor. */
+.status-scope-control, .sort-control {
+  min-height: var(--control-height);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-small);
+  background: var(--system-background);
+  color: var(--label-secondary);
+}
+.status-scope-control select, .sort-control select { color: var(--label); font-size: var(--text-callout); }
+
+/* -------------------------------------------------------- Segmented ------- */
+
+/* [HIG: tab-bars] "Use a tab bar to support navigation, not to provide actions."
+   Grup sekmeleri segment kontrol gibi davranıyor. */
+.group-tabs, .invite-mode, .batch-status-filters {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--separator);
+  border-radius: 9px;
+  background: var(--fill-tertiary);
+}
+.group-tabs button, .invite-mode button, .batch-status-filters button {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--label);
+  background: transparent;
+  font-size: var(--text-callout);
+  font-weight: 500;
+  cursor: pointer;
+}
+.group-tabs button.active, .invite-mode button.active, .batch-status-filters button.active {
+  background: var(--system-background);
+  box-shadow: var(--shadow-1);
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------- Kartlar ---- */
+
+/* [HIG: layout] "Group related items to clearly express related information…
+   use container shapes." Kartlar tek bir içerik grubu; ayırıcı sistem rengi. */
+.listing-card {
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-card);
+  background: var(--system-background);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+.listing-card:hover { box-shadow: var(--shadow-2); }
+.type-pill {
+  padding: 4px 9px;
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(0, 0, 0, .55);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  font-size: var(--text-caption-1);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.type-pill.rent { background: var(--system-blue); }
+.repeat-pill {
+  font-size: var(--text-caption-1);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .55);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.save-button {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(0, 0, 0, .35);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.save-button.saved { color: var(--system-red); }
+
+/* -------------------------------------------------------------- Butonlar -- */
+
+/* [HIG: buttons] "Capsule (text and icon)" ve "Rounded rectangle" biçimleri;
+   Regular yükseklik 32–44 pt arası. Yıkıcı eylemler sistem kırmızısıyla. */
+.quick-intake-button, .export-import-button, .secondary-button, .outline-button,
+.extract-button, .intake-submit, .contact-button, .team-form button,
+.listing-edit-actions button, .batch-footer button, .auth-form button,
+.invite-link button, .saved-search-actions button, .save-search-form button {
+  min-height: var(--control-height);
+  border-radius: var(--radius-small);
+  font-size: var(--text-callout);
+  font-weight: 590;
+}
+.quick-intake-button, .intake-submit, .auth-form button, .batch-footer button:not(.batch-clear) {
+  color: #fff;
+  background: var(--accent);
+  border: 0;
+}
+.quick-intake-button:hover, .intake-submit:hover, .auth-form button:hover, .batch-footer button:not(.batch-clear):hover { filter: brightness(1.06); }
+.export-import-button, .secondary-button, .outline-button, .extract-button, .contact-button {
+  color: var(--label);
+  background: var(--fill-tertiary);
+  border: 1px solid transparent;
+}
+.export-import-button:hover, .secondary-button:hover, .outline-button:hover, .extract-button:hover, .contact-button:hover { background: var(--fill-secondary); }
+.detail-actions button.danger, .delete-confirm button.danger {
+  color: #fff;
+  background: var(--system-red);
+  border-color: transparent;
+}
+.detail-actions button.danger-ghost, .batch-clear { color: var(--system-red); border-color: var(--separator); background: transparent; }
+.icon-button, .plain-chevron, .close-button, .modal-close, .row-chevron, .back-button {
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  border-radius: var(--radius-small);
+  color: var(--label-secondary);
+  background: transparent;
+  border: 0;
+}
+.icon-button { border: 1px solid var(--separator); background: var(--system-background); min-width: var(--control-height-touch); min-height: var(--control-height-touch); }
+.icon-button:hover, .close-button:hover, .modal-close:hover, .row-chevron:hover, .back-button:hover { background: var(--fill-tertiary); color: var(--label); }
+
+/* Form alanları: [HIG: typography] en az Body boyutu; iOS'ta otomatik
+   yakınlaştırmayı önlemek için 16 px taban dar ekranda. */
+.intake-field input, .intake-field select, .intake-field textarea,
+.auth-form input, .team-form input, .team-form select, .range-inputs input,
+.filter-label select, .group-search input, .batch-search input,
+.save-search-form input, .status-control select, .listing-edit-form input,
+.listing-edit-form textarea, .batch-controls select {
+  min-height: var(--control-height);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-small);
+  color: var(--label);
+  background: var(--system-background);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
+.intake-field input:focus, .intake-field select:focus, .intake-field textarea:focus,
+.auth-form input:focus, .team-form input:focus, .range-inputs input:focus,
+.filter-label select:focus, .listing-edit-form input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+  outline: none;
+}
+
+/* Odak halkası: [HIG: color] "Keyboard focus indicator color" — sistem mavisi. */
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--system-blue) 70%, transparent);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------- Durum rengi --- */
+
+/* [HIG: color] "Avoid relying solely on color to differentiate between objects,
+   indicate interactivity, or communicate information." Durum rozetleri renk +
+   metin taşır; renk tek başına anlam vermiyor. */
+.status-active { color: var(--system-green); background: color-mix(in srgb, var(--system-green) 14%, transparent); }
+.status-reserved { color: var(--system-orange); background: color-mix(in srgb, var(--system-orange) 14%, transparent); }
+.status-sold { color: var(--system-blue); background: color-mix(in srgb, var(--system-blue) 14%, transparent); }
+.status-rented { color: var(--system-indigo); background: color-mix(in srgb, var(--system-indigo) 14%, transparent); }
+.status-withdrawn { color: var(--system-brown); background: color-mix(in srgb, var(--system-brown) 14%, transparent); }
+.status-archived { color: var(--label-secondary); background: var(--fill-tertiary); }
+.status-pill { font-weight: 600; }
+.status-pulse, .live-dot { background: var(--system-green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--system-green) 20%, transparent); }
+.notification-button i { background: var(--system-red); }
+
+/* Bağlantı metni sistem mavisi. [HIG: color] "Link | Text that functions as a link." */
+.integration-note a { color: var(--system-blue); }
+
+/* -------------------------------------------------------------- Sidebar --- */
+
+/* [HIG: sidebars] "Consider using familiar symbols to represent items in the
+   sidebar." + "Consider letting people hide the sidebar." Dar ekranda sidebar
+   yerini sekme çubuğuna bırakıyor (aşağıda). */
+.sidebar-label, .sidebar-bottom .sidebar-label {
+  color: var(--label-secondary);
+  font-size: var(--text-caption-2);
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.sidebar-label { letter-spacing: .06em; }
+
+/* --------------------------------------------------- Sekme çubuğu (dar) --- */
+
+/* [HIG: tab-bars] "Use a tab bar to support navigation… Make sure the tab bar is
+   visible when people navigate to different sections." Mobilde yan menü
+   yerine alt sekme çubuğu; simge + etiket, seçili sekme vurgulu. */
+@media (max-width: 900px) {
+  .sidebar {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 0;
+    min-height: 0;
+    height: calc(56px + env(safe-area-inset-bottom, 0px));
+    padding: 0 4px env(safe-area-inset-bottom, 0px);
+    background: var(--material-bar);
+    -webkit-backdrop-filter: var(--material-blur);
+    backdrop-filter: var(--material-blur);
+    border-top: 1px solid var(--separator);
+    overflow-x: auto;
+    overflow-y: hidden;
+    --sidebar-tab-radius: 8px;
+  }
+  .sidebar > .sidebar-label,
+  .sidebar > .sidebar-rule,
+  .sidebar > .filter-heading,
+  .sidebar > .filter-label,
+  .sidebar > .check-filter,
+  .sidebar > .source-label,
+  .sidebar > .source-status,
+  .sidebar > .lower-rule {
+    display: none;
+  }
+  .sidebar > .nav-link {
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    margin: 0;
+    padding: 6px 2px;
+    border-radius: var(--sidebar-tab-radius);
+    color: var(--label-secondary);
+    font-size: var(--text-caption-2);
+    font-weight: 500;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .sidebar > .nav-link > svg { width: 22px; height: 22px; color: inherit; }
+  .sidebar > .nav-link.selected {
+    color: var(--accent);
+    background: transparent;
+    font-weight: 600;
+  }
+  .sidebar > .nav-link .nav-count { display: none; }
+  .sidebar > .sidebar-bottom {
+    display: flex;
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0;
+  }
+  .sidebar > .sidebar-bottom .nav-link,
+  .sidebar > .sidebar-bottom .help-link,
+  .sidebar > .sidebar-bottom .demo-note { display: none; }
+  .app-body { grid-template-columns: minmax(0, 1fr); }
+  .main-content { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ------------------------------------------------------------- Mobil ------ */
+
+@media (max-width: 650px) {
+  /* [HIG: typography] 16 px taban: iOS Safari odaklanınca yakınlaştırmıyor. */
+  .intake-field input, .intake-field select, .intake-field textarea,
+  .auth-form input, .team-form input, .search-control input,
+  .group-search input, .batch-search input, .listing-edit-form input,
+  .listing-edit-form textarea { font-size: 16px; }
+
+  /* [HIG: layout] Kenar boşlukları ve dokunma hedefleri dar ekrana uyarlanır. */
+  .topbar-inner { padding: 0 16px; }
+  .app-body { padding: 0 16px; }
+  .topbar { height: 60px; }
+  .sidebar { top: auto; }
+  .quick-intake-button span, .export-import-button span { display: none; }
+  .quick-intake-button, .export-import-button { min-width: var(--control-height-touch); justify-content: center; padding: 0 10px; }
+  .detail-tabs button, .detail-actions > button, .status-control, .team-form button { min-height: var(--control-height-touch); }
+  .listing-grid { grid-template-columns: 1fr; }
+  h1, .page-heading-row h1 { font-size: var(--text-title-2); line-height: var(--leading-title-2); }
+}
+
+/* ------------------------------------------------ Hareket ve saydamlık ---- */
+
+/* [HIG: layout] Hareket azaltma tercihine saygı; geçişler kapanır. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ----------------------------------------------------------- Karanlık ------ */
+
+/* [HIG: color] Koyu görünümde kart ve yüzeyler sistem grubundan gelir;
+   eski sabit beyaz zeminler burada bağlama oturuyor. */
+@media (prefers-color-scheme: dark) {
+  .app-shell, body { background: var(--system-grouped-background); }
+  .listing-card, .search-panel, .team-panel, .side-card, .demo-note,
+  .source-status, .connection-strip, .connection-icon, .ai-icon, .demo-spark,
+  .sync-icon, .group-row, .group-demo-panel, .integration-note, .spec-cell,
+  .office-option, .office-switch, .icon-button, .connection-state,
+  .intake-modal, .batch-modal, .detail-modal, .team-modal, .auth-card,
+  .saved-search-row, .saved-search-list, .listing-edit-form, .duplicate-review,
+  .batch-message, .batch-instructions, .selected-media-file, .invite-link,
+  .auth-demo-note, .profile-button span, .office-avatar, .member-avatar,
+  .poster-avatar, .office-switch, .search-control, .group-search,
+  .batch-search, .listing-edit-form input, .detail-hero {
+    background-color: var(--secondary-system-background);
+    color: var(--label);
+  }
+  .listing-card, .search-panel, .team-panel, .side-card, .intake-modal,
+  .batch-modal, .detail-modal, .team-modal, .auth-card, .group-row {
+    border-color: var(--separator);
+  }
+  .detail-content, .batch-content, .team-view, .main-content, .app-body { background: transparent; }
+  .brand-mark { background: var(--accent); color: #fff; }
+  .brand-mark span { color: rgba(255, 255, 255, .7); }
+  .profile-button span { color: var(--label); }
+  .hero-shade { background: linear-gradient(180deg, transparent 40%, rgba(0, 0, 0, .6)); }
+  .toast { background: var(--material-thick); color: var(--label); border: 1px solid var(--separator); }
+  .office-avatar { color: var(--accent); }
+  .timeline-marker { background: var(--fill-tertiary); color: var(--accent); }
+  .card-image { background-color: var(--secondary-system-background); }
+}
+
+/* ============================================================================
+   İkinci geçiş: HIG tip ölçeğine geçmeyen kalan küçük metinler.
+   [HIG: typography] "Use font sizes that most people can read easily… follow
+   the recommended default and minimum text sizes." Web karşılığı olarak
+   Caption 2 (11 px) taban kabul edildi; hiçbir metin bunun altına inmiyor.
+   ========================================================================== */
+
+.card-specs, .card-specs span, .card-specs i,
+.bottom-summary, .bottom-summary span, .bottom-summary strong,
+.detail-save, .media-indicator, .source-count, .source-group-icon,
+.back-button, .description, .side-tip, .side-tip span, .poster-avatar,
+.office-avatar, .member-avatar, .profile-button span, .card-sources,
+.card-sources span, .avatar-stack i, .timeline-price, .spec-cell span,
+.spec-cell strong, .feature-list span, .finance-grid span, .finance-grid strong,
+.group-listings, .group-listings small, .group-activity, .group-activity small,
+.demo-panel-copy small, .latest-repeat, .merged-note, .integration-note p,
+.batch-summary, .batch-summary span, .batch-message-meta, .batch-message-meta time,
+.batch-message-meta span, .batch-pagination, .batch-pagination button,
+.source-status small, .heading-meta small, .brand-copy small,
+.office-switch-copy small, .auth-disclaimer, .field-hint, .edit-hint,
+.team-hint, .team-message, .auth-error, .intake-error, .batch-error,
+.duplicate-review small, .duplicate-review span, .saved-search-list p,
+.pending-row small, .team-group-list span, .demo-note small, .help-link {
+  font-size: var(--text-caption-1);
+  line-height: var(--leading-caption-1);
+}
+
+/* Rozet ve sayaçlar en küçük basamakta: Caption 2. [HIG: typography] */
+.type-pill, .repeat-pill, .status-pill, .role-badge, .nav-count,
+.eyebrow, .sidebar-label, .source-list-label, .quick-label, .listing-id,
+.avatar-stack i, .poster-online {
+  font-size: var(--text-caption-2);
+  line-height: var(--leading-caption-2);
+}
+
+/* [HIG: typography] "Minimize the number of typefaces you use." Sayfa içinde
+   tek aile (sistem fontu) kullanılıyor; eski dekoratif ağırlıklar sadeleşti. */
+.app-shell h1, .app-shell h2, .app-shell h3, .app-shell strong, .app-shell button {
+  font-family: var(--font-system);
+}
+
+/* [HIG: layout] Kart ızgarası dar ekranda tek kolona iner; metin satır
+   uzunluğu okunabilir aralıkta kalır. */
+@media (max-width: 1180px) {
+  .listing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .listing-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* [HIG: color] Koyu görünümde metin renkleri sabit koda takılmasın: kart,
+   başlık ve fiyat renkleri sistem etiket renklerine bağlanıyor. */
+@media (prefers-color-scheme: dark) {
+  .card-body h3, .detail-content > h2, .results-title h2, .team-panel-heading h2,
+  .detail-section h3, h1, .page-heading-row h1, .card-price, .card-bottom > strong,
+  .detail-price-row > strong, .quick-card > strong, .timeline-price, .spec-cell strong,
+  .card-location, .detail-location, .group-name strong, .group-listings strong,
+  .source-status strong, .demo-note strong, .heading-meta strong, .office-option strong,
+  .brand-copy strong, .nav-link, .nav-link.selected, .auth-title h1, .description,
+  .feature-list span, .finance-grid strong, .team-row strong, .saved-search-apply strong,
+  .intake-field, .filter-label, .check-filter, .text-button {
+    color: var(--label);
+  }
+  .page-heading-row p, .results-title p, .team-panel-heading p, .card-sources,
+  .card-time, .card-specs, .spec-cell span, .finance-grid span, .source-group-row small,
+  .timeline-meta, .connection-copy span, .batch-message-meta, .group-name span,
+  .group-activity, .source-list-label, .quick-label, .team-hint, .side-tip span,
+  .integration-note p, .saved-search-list p {
+    color: var(--label-secondary);
+  }
+  .nav-link.selected, .nav-link.selected > svg { color: var(--accent); }
+  .search-panel, .listing-card, .team-panel, .side-card { background: var(--secondary-system-background); }
+  .filter-label select, .range-inputs input, .group-search input, .batch-search input {
+    background-color: var(--secondary-system-background);
+    color: var(--label);
+  }
+}
+
+/* Son geçiş: ebeveyn kuralını kaçıran iç etiketler.
+   [HIG: typography] Sayaç ve durum rozetleri Caption 2 (11 px) tabanında. */
+.suggestion-row > span,
+.saved-search-actions > button > span,
+.results-title h2 > span,
+.detail-tabs > button > span,
+.detail-price-row > span,
+.hero-caption > span,
+.heading-meta > span:last-child > strong,
+.source-status > span:nth-child(2) > strong,
+.demo-note > span:last-child > strong,
+.side-card-heading > div > span > strong,
+.side-card-heading > div > span > small,
+.quick-card > span,
+.quick-card .contact-button,
+.group-tabs button > span,
+.batch-status-filters button,
+.batch-message-meta > span {
+  font-size: var(--text-caption-2);
+  line-height: var(--leading-caption-2);
+}
+.results-title h2 > span, .detail-tabs > button > span, .quick-label,
+.suggestion-row > span { font-weight: 600; }
+
+/* ============================================================================
+   Üçüncü geçiş: responsive yerleşim düzeltmeleri.
+   [HIG: layout] "Design a layout that adapts gracefully and consistently…
+   respect system-defined safe areas, margins, and guides."
+   [HIG: layout] "Use progressive disclosure to make layouts cleaner."
+   ========================================================================== */
+
+/* .quick-card > span:nth-of-type(2) styles.css'te 8 px; kural aynı özgüllükte
+   olduğu için bu dosya sonra yüklendiğinden burada kazanıyor. */
+.quick-card > span:nth-of-type(2) {
+  font-size: var(--text-caption-2);
+  line-height: var(--leading-caption-2);
+  color: var(--label-secondary);
+}
+
+/* ---- Üst çubuk: 650 px altında yalnızca kimlik ve eylemler kalır --------- */
+@media (max-width: 650px) {
+  /* [HIG: layout] "place the most important items near the top and leading side".
+     Dar ekranda marka yazısı yerine yalnızca işaret; ofis adı yerine avatar. */
+  .brand-copy { display: none; }
+  .brand { gap: 0; }
+  .brand-mark { width: 34px; height: 34px; border-radius: 9px; font-size: 17px; }
+
+  .office-switch { padding: 4px; gap: 4px; min-height: var(--control-height-touch); }
+  .office-switch-copy { display: none; }
+  .office-avatar { width: 32px; height: 32px; border-radius: 8px; }
+
+  /* Çıkış ofis menüsünde; ayrı profil düğmesi dar ekranda yer kaplamasın. */
+  .profile-button { display: none; }
+
+  .topbar { height: auto; padding-top: env(safe-area-inset-top, 0px); }
+  .topbar-inner { height: 56px; gap: 8px; }
+  .topbar-center { display: none; }
+  .topbar-actions { gap: 8px; }
+  .icon-button { min-width: var(--control-height-touch); min-height: var(--control-height-touch); width: auto; height: auto; }
+}
+
+/* ---- Sonuç araç çubuğu: 720 px altında iki satır ------------------------- */
+@media (max-width: 720px) {
+  .results-toolbar {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .results-title { flex: 1 1 100%; }
+  .results-title h2 { font-size: var(--text-title-3); line-height: var(--leading-title-3); }
+  .toolbar-actions {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .toolbar-actions::-webkit-scrollbar { display: none; }
+  .toolbar-actions > * { flex: 0 0 auto; }
+
+  /* Bilgi tekrarı: rozet dar ekranda yer kaplamasın. */
+  .dedupe-badge { display: none; }
+
+  /* [HIG: buttons] Dokunma hedefi Regular 44 pt. */
+  .status-scope-control, .sort-control { min-height: var(--control-height-touch); }
+  .mobile-filter { min-height: var(--control-height-touch); }
+}
+
+/* [HIG: layout] Izgara daraldıkça kolon sayısı azalır; kart genişliği
+   okunabilir aralıkta kalır. */
+@media (max-width: 900px) {
+  .app-body { padding: 0 20px; gap: 0; }
+  .page-heading-row { margin-bottom: 18px; }
+}
+
+/* Yükleme ve sayfalama geri bildirimi.
+   [HIG: layout] "Provide appropriate feedback" — durum metni ve ilerleme
+   rozeti; ayrıca ekran okuyucu için role="status" işaretli. */
+.results-loading {
+  margin: 0 0 12px;
+  color: var(--label-secondary);
+  font-size: var(--text-callout);
+  line-height: var(--leading-callout);
+}
+.load-more-row { display: flex; justify-content: center; padding: 18px 0 6px; }
+.load-more { min-height: var(--control-height-touch); padding: 0 20px; font-variant-numeric: tabular-nums; }
+.load-more:disabled { opacity: .55; cursor: progress; }

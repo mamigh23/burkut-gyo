@@ -116,3 +116,43 @@ test('çıkış yapılınca giriş ekranına dönülür', async ({ page }) => {
   await page.locator('.profile-button').click()
   await expect(page.locator('.auth-card')).toBeVisible()
 })
+
+test('satılan ilan canlı portföyden düşer, satılanlar filtresinde görünür', async ({ page }) => {
+  await login(page)
+  const before = await page.locator('.listing-card').count()
+  await firstCard(page).locator('.card-body').click()
+  await page.locator('.status-control select').selectOption('sold')
+  await expect(page.locator('.status-pill')).toHaveText('Satıldı')
+  await page.locator('.detail-modal .close-button').click()
+  await expect(page.locator('.listing-card')).toHaveCount(before - 1)
+
+  await page.locator('.status-scope-control select').selectOption('sold')
+  await expect(page.locator('.listing-card')).toHaveCount(1)
+
+  await page.locator('.status-scope-control select').selectOption('all')
+  await expect(page.locator('.listing-card')).toHaveCount(before)
+})
+
+test('durum ve fiyat değişikliği paylaşım geçmişine yazılır', async ({ page }) => {
+  await login(page)
+  await firstCard(page).locator('.card-body').click()
+  const id = (await page.locator('.listing-id').innerText()).replace('İLAN ', '')
+  const originalPrice = await page.locator('.detail-price-row > strong').innerText()
+
+  await page.getByRole('button', { name: /Düzenle/ }).click()
+  await page.locator('.listing-edit-form input').nth(1).fill('4321000')
+  await page.getByRole('button', { name: 'Değişiklikleri kaydet' }).click()
+  await expect(page.locator('.listing-edit-form')).toHaveCount(0)
+
+  await page.locator('.status-control select').selectOption('sold')
+  await expect(page.locator('.status-pill')).toHaveText('Satıldı')
+
+  await page.getByRole('button', { name: /Paylaşım geçmişi/ }).click()
+  const timeline = page.locator('.timeline')
+  await expect(timeline.locator('.timeline-heading strong').first()).toHaveText('Durum değişti · Satıldı')
+  await expect(timeline.locator('.timeline-heading strong').nth(1)).toHaveText('Fiyat güncellendi')
+  // Durum olayı fiyatı sıfırlamamalı.
+  await expect(page.locator('.detail-price-row > strong')).toContainText('4.321.000')
+  expect(originalPrice).toContain('₺')
+  expect(id).toMatch(/^BK-/)
+})

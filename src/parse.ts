@@ -1,6 +1,35 @@
-import type { Listing } from './data'
+import type { Listing, ListingStatus } from './data'
 
 export type SavedSearch = { id: string; workspaceId: string; name: string; query: string; type: string; propertyType: string; district: string; neighborhood: string; room: string; floor: string; deed: string; priceMin: string; priceMax: string; areaMin: string; areaMax: string; loanOnly: boolean; selectedGroup: string }
+
+export type StatusScope = 'live' | 'all' | 'sold' | 'archived'
+
+/** Portföyün canlı sayılan durumları: satılan, arşivlenen ve çekilen ilanlar düşer. */
+const LIVE_STATUSES = new Set<ListingStatus>(['active', 'reserved', 'rented'])
+
+/**
+ * Seçili durum kapsamını sunucunun `status` parametresine çevirir.
+ * `all` için parametre gönderilmez; dönen `undefined` "kısıtlama yok" demektir.
+ */
+export function mapStatusScopeToParam(scope: StatusScope): string | undefined {
+  if (scope === 'live') return 'active,reserved,rented'
+  if (scope === 'sold') return 'sold'
+  if (scope === 'archived') return 'archived,withdrawn'
+  return undefined
+}
+
+/**
+ * Bir ilanın seçili durum kapsamına girip girmediğini söyler.
+ * "live" pilotta portföyün varsayılan görünümüdür; "sold" satılanları,
+ * "archived" arşivlenen ve çekilenleri bir araya getirir.
+ */
+export function matchesStatusScope(status: ListingStatus | undefined, scope: StatusScope) {
+  const value = status ?? 'active'
+  if (scope === 'all') return true
+  if (scope === 'live') return LIVE_STATUSES.has(value)
+  if (scope === 'sold') return value === 'sold'
+  return value === 'archived' || value === 'withdrawn'
+}
 
 export type ExportMessage = { id: string; date: string; sender: string; text: string; status: 'pending' | 'imported' | 'skipped'; linkedListingId?: string; suggestedListingId?: string }
 

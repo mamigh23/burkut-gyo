@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build:shared": "esbuild src/search.ts --bundle --format=esm --platform=node --outfile=shared/search.mjs --log-level=error",
+    "build": "npm run build:shared && tsc -b && vite build",
     "start": "node server/prod.mjs",
     "serve": "npm run build && npm start",
     "test": "vitest run",
