@@ -1,6 +1,6 @@
 import type { Listing, ListingStatus } from './data'
 
-export type SavedSearch = { id: string; workspaceId: string; name: string; query: string; type: string; propertyType: string; district: string; neighborhood: string; room: string; floor: string; deed: string; priceMin: string; priceMax: string; areaMin: string; areaMax: string; loanOnly: boolean; selectedGroup: string }
+export type SavedSearch = { id: string; workspaceId: string; name: string; authorName?: string; query: string; type: string; propertyType: string; district: string; neighborhood: string; room: string; floor: string; deed: string; priceMin: string; priceMax: string; areaMin: string; areaMax: string; loanOnly: boolean; selectedGroup: string }
 
 export type StatusScope = 'live' | 'all' | 'sold' | 'archived'
 

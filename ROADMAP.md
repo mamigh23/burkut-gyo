@@ -176,15 +176,15 @@ Tahminler **tek geliştirici için kaba iş günü** aralığıdır; keşif çı
 
 ---
 
-### Faz 2 — Portföy yönetimi · 🔶 kısmen tamamlandı (29 Eki 2026)
+### Faz 2 — Portföy yönetimi · 🔶 kısmen tamamlandı (2 Kas 2026)
 
 - [x] `PUT /api/workspaces/:id/listings/:listingId` — alan düzeyinde düzenleme
 - [x] `DELETE` + soft delete; `status`: `active · reserved · sold · rented · withdrawn · archived`
 - [x] İlan ayrıntısında düzenleme formu, durum menüsü ve onaylı silme
-- [ ] Durum değişimi paylaşım geçmişine olay olarak yazılsın
-- [ ] `GET /listings` — sunucu tarafı arama, filtre, sıralama, imleç tabanlı sayfalama
+- [x] Durum/fiyat değişimi paylaşım geçmişine olay olarak yazılıyor
+- [x] `GET /workspaces/:id` — sunucu tarafı arama, filtre, sıralama, imleç tabanlı sayfalama (arayüze bağlı: debounce + "daha fazla yükle")
+- [x] Kaydedilen ilanlar (`/saved`, kullanıcıya özel) ve kayıtlı aramalar (`/searches`, ofise açık) sunucuda; 49 birim + 11 e2e testi yeşil
 - [ ] Filtre durumunu URL'e yaz → paylaşılabilir bağlantı
-- [ ] Kaydedilen aramalar ve kaydedilen ilanlar sunucuya taşınsın (ekip görsün, cihazdan bağımsız)
 - [ ] Liste görünümü + sanallaştırma
 - [ ] Fiyat geçmişi grafiği (veri zaten var, yalnızca görselleştirme eksik)
 
@@ -292,7 +292,7 @@ tamamlandı; uygulama artık `npm run serve` ile tek komutta çalışıyor, veri
 ve düzenleme/silme çalışıyor. Sıradaki en yüksek değerli üç iş:
 
 1. **Sunucu tarafı arama ve sayfalama** (R6, Faz 2) — ölçek sınırı burada başlıyor.
-2. **Kaydedilen aramaların sunucuya taşınması** (Faz 2) — bugün cihaza bağlı, ekip göremiyor.
+2. **Kaydedilen aramalar ve kaydedilen ilanlar sunucuda** (Faz 2) — ~~bugün cihaza bağlı, ekip göremiyor~~ ✅ 2 Kas 2026'da tamamlandı (`/saved`, `/searches`; 49 birim + 11 e2e yeşil).
 3. **Yedekleme betiği ve geri yükleme tatbikatı** (Faz 5) — gerçek veri girmeden önce.
 
 Sıralama gerekçesi:

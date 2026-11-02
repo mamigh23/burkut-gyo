@@ -10,5 +10,5 @@
     "types": ["node"],
     "jsx": "react-jsx"
   },
-  "include": ["tests", "src/parse.ts", "src/data.ts"]
+  "include": ["tests", "src/parse.ts", "src/data.ts", "src/search.ts"]
 }

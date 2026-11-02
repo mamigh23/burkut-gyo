@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { openDatabase } from './store.mjs'
 import { seedFixtures } from './seed.mjs'
-import { filterListings, paginate } from '../shared/search.mjs'
+import { filterListings, paginate, validateSavedSearchCriteria } from '../shared/search.mjs'
 
 const { db, mediaDirectory } = openDatabase()
 
@@ -191,6 +191,14 @@ const softDeleteListing = db.prepare('UPDATE listings SET deleted_at = ? WHERE w
 const moveListingMedia = db.prepare('UPDATE listing_media SET listing_id = ? WHERE workspace_id = ? AND listing_id = ?')
 const insertShare = db.prepare('INSERT INTO listing_shares (workspace_id, listing_id, payload) VALUES (?, ?, ?)')
 const listMedia = db.prepare('SELECT id, listing_id AS listingId, original_name AS name, mime_type AS mimeType FROM listing_media WHERE workspace_id = ? ORDER BY created_at, id')
+const listSavedListingIds = db.prepare('SELECT listing_id AS listingId FROM saved_listings WHERE workspace_id = ? AND user_id = ? ORDER BY created_at, listing_id')
+const upsertSavedListing = db.prepare('INSERT OR IGNORE INTO saved_listings (workspace_id, user_id, listing_id) VALUES (?, ?, ?)')
+const deleteSavedListing = db.prepare('DELETE FROM saved_listings WHERE workspace_id = ? AND user_id = ? AND listing_id = ?')
+const listSavedSearches = db.prepare(`SELECT s.id, s.name, s.criteria_json AS criteriaJson, s.created_at AS createdAt, u.display_name AS authorName
+  FROM saved_searches s JOIN users u ON u.id = s.user_id WHERE s.workspace_id = ? ORDER BY s.created_at, s.id`)
+const findSavedSearch = db.prepare('SELECT id, user_id AS userId FROM saved_searches WHERE workspace_id = ? AND id = ?')
+const insertSavedSearch = db.prepare('INSERT INTO saved_searches (id, workspace_id, user_id, name, criteria_json) VALUES (?, ?, ?, ?, ?)')
+const deleteSavedSearch = db.prepare('DELETE FROM saved_searches WHERE workspace_id = ? AND id = ?')
 const findMedia = db.prepare('SELECT storage_name AS storageName, mime_type AS mimeType FROM listing_media WHERE workspace_id = ? AND id = ?')
 const getInvitation = db.prepare(`SELECT i.id, i.workspace_id, i.email, i.role, i.expires_at, i.accepted_at, w.display_name
   FROM invitations i JOIN workspaces w ON w.id = i.workspace_id WHERE i.token_hash = ?`)
@@ -361,7 +369,7 @@ export function createApiHandler() {
             return send(res, 200, userPayload({ user, memberships: listMemberships.all(user.id) }))
           }
 
-          const match = path.match(/^\/workspaces\/([a-z0-9-]+)(?:\/(listings|shares|members|invitations|groups|media)(?:\/([A-Za-z0-9_-]+))?)?\/?$/u)
+          const match = path.match(/^\/workspaces\/([a-z0-9-]+)(?:\/(listings|shares|members|invitations|groups|media|saved|searches)(?:\/([A-Za-z0-9_-]+))?)?\/?$/u)
           if (!match) return next()
           const [, workspaceId, resource, mediaId] = match
           const session = sessionFor(req)
@@ -549,6 +557,63 @@ export function createApiHandler() {
             const members = db.prepare(`SELECT u.id, u.email, u.display_name AS name, m.role FROM memberships m
               JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, u.display_name`).all(workspaceId)
             return send(res, 200, { members })
+          }
+
+          // Kaydedilen ilanlar: her kullanıcının kendi seçimi (cihazdan bağımsız).
+          if (resource === 'saved') {
+            if (req.method === 'GET') {
+              const ids = listSavedListingIds.all(workspaceId, session.user.id).map((row) => row.listingId)
+              return send(res, 200, { savedIds: ids })
+            }
+            if (!isSameOrigin(req)) return send(res, 403, { error: 'İstek kaynağı doğrulanamadı.' })
+            if (!canEdit) return send(res, 403, { error: 'Bu işlem için yetkiniz yok.' })
+            if (req.method === 'POST') {
+              const body = await readJson(req)
+              const listingId = typeof body.listingId === 'string' ? body.listingId : ''
+              if (!listingId || listingId.length > 80 || !findListing.get(workspaceId, listingId)) return send(res, 404, { error: 'İlan bulunamadı.' })
+              upsertSavedListing.run(workspaceId, session.user.id, listingId)
+              return send(res, 201, { ok: true })
+            }
+            if (req.method === 'DELETE') {
+              const listingId = url.searchParams.get('listingId') ?? ''
+              if (!listingId) return send(res, 400, { error: 'İlan kimliği gerekli.' })
+              deleteSavedListing.run(workspaceId, session.user.id, listingId)
+              return send(res, 200, { ok: true })
+            }
+            return send(res, 405, { error: 'Bu yöntem desteklenmiyor.' })
+          }
+
+          // Kayıtlı aramalar: ofisteki herkes okur; yazan siler,
+          // sahip/yönetici başkasınınkini de silebilir.
+          if (resource === 'searches') {
+            if (req.method === 'GET') {
+              const rows = listSavedSearches.all(workspaceId)
+              const searches = rows.map((row) => ({ id: row.id, name: row.name, authorName: row.authorName, createdAt: row.createdAt, ...JSON.parse(row.criteriaJson) }))
+              return send(res, 200, { searches })
+            }
+            if (!isSameOrigin(req)) return send(res, 403, { error: 'İstek kaynağı doğrulanamadı.' })
+            if (!canEdit) return send(res, 403, { error: 'Bu işlem için yetkiniz yok.' })
+            if (req.method === 'POST') {
+              const body = await readJson(req)
+              const validated = validateSavedSearchCriteria(body.search ?? body)
+              if (!validated.ok) return send(res, 400, { error: validated.error })
+              const existing = db.prepare('SELECT COUNT(*) AS count FROM saved_searches WHERE workspace_id = ?').get(workspaceId).count
+              if (existing >= 50) return send(res, 409, { error: 'Bu çalışma alanında en fazla 50 arama kaydedilebilir.' })
+              const id = `search-${randomBytes(9).toString('hex')}`
+              const { name, ...criteria } = validated.value
+              insertSavedSearch.run(id, workspaceId, session.user.id, name, JSON.stringify(criteria))
+              return send(res, 201, { search: { id, name, ...criteria } })
+            }
+            if (req.method === 'DELETE') {
+              const searchId = (typeof mediaId === 'string' ? mediaId : '') || url.searchParams.get('id') || ''
+              if (!searchId || searchId.length > 80) return send(res, 400, { error: 'Arama kimliği gerekli.' })
+              const row = findSavedSearch.get(workspaceId, searchId)
+              if (!row) return send(res, 404, { error: 'Kayıtlı arama bulunamadı.' })
+              if (row.userId !== session.user.id && !['owner', 'admin'].includes(membership.role)) return send(res, 403, { error: 'Yalnızca yazan ya da yönetici silebilir.' })
+              deleteSavedSearch.run(workspaceId, searchId)
+              return send(res, 200, { ok: true })
+            }
+            return send(res, 405, { error: 'Bu yöntem desteklenmiyor.' })
           }
 
           if (req.method === 'GET' && resource === 'invitations') {

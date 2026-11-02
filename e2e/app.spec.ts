@@ -133,6 +133,37 @@ test('satılan ilan canlı portföyden düşer, satılanlar filtresinde görün�
   await expect(page.locator('.listing-card')).toHaveCount(before)
 })
 
+test('kaydedilen ilan ve arama sunucuda durur, yenilemede korunur', async ({ page }) => {
+  await login(page)
+  const firstTitle = await firstCard(page).locator('h3').innerText()
+
+  // İlanı kalp simgesiyle kaydet, sayaç artsın.
+  await firstCard(page).locator('.save-button').click()
+  await expect(page.locator('.sidebar .nav-link', { hasText: 'Kaydedilenler' }).locator('.nav-count')).toHaveText('1')
+
+  // Kaydedilenler görünümünde ilan görünsün.
+  await page.locator('.sidebar .nav-link', { hasText: 'Kaydedilenler' }).click()
+  await expect(page.locator('.listing-card h3').first()).toHaveText(firstTitle)
+
+  // Yenilemede seçim korunur (sunucudan gelir, tarayıcıdan değil).
+  await page.reload()
+  await expect(page.locator('.listing-card').first()).toBeVisible()
+  await page.locator('.sidebar .nav-link', { hasText: 'Kaydedilenler' }).click()
+  await expect(page.locator('.listing-card h3').first()).toHaveText(firstTitle)
+
+  // Arama kuralı kaydet, listede görünsün, yenilemede dursun.
+  await page.locator('.sidebar .nav-link', { hasText: 'Portföy' }).click()
+  await page.getByRole('button', { name: /Arama kuralı kaydet/ }).click()
+  await page.locator('.save-search-form input').fill('E2E alarm')
+  await page.locator('.save-search-form button[type=submit]').click()
+  await expect(page.locator('.saved-search-list')).not.toBeVisible()
+  await page.getByRole('button', { name: /Aramalarım ve alarmlar/ }).click()
+  await expect(page.locator('.saved-search-row').first()).toContainText('E2E alarm')
+  await page.reload()
+  await page.getByRole('button', { name: /Aramalarım ve alarmlar/ }).click()
+  await expect(page.locator('.saved-search-row').first()).toContainText('E2E alarm')
+})
+
 test('durum ve fiyat değişikliği paylaşım geçmişine yazılır', async ({ page }) => {
   await login(page)
   await firstCard(page).locator('.card-body').click()

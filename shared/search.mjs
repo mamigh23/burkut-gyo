@@ -49,8 +49,32 @@ function paginate(items, cursor = 0, limit = 50) {
   const end = Math.min(start + limit, items.length);
   return { items: items.slice(start, end), total: items.length, nextCursor: end < items.length ? end : null };
 }
+var CRITERIA_TEXT_FIELDS = ["query", "type", "propertyType", "district", "neighborhood", "room", "floor", "deed", "selectedGroup"];
+var CRITERIA_NUMBER_FIELDS = ["priceMin", "priceMax", "areaMin", "areaMax"];
+function validateSavedSearchCriteria(input) {
+  if (!input || typeof input !== "object") return { ok: false, error: "Ge\xE7ersiz arama kayd\u0131." };
+  const body = input;
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name || name.length > 60) return { ok: false, error: "Arama ad\u0131 1\u201360 karakter olmal\u0131." };
+  const value = { name };
+  for (const field of CRITERIA_TEXT_FIELDS) {
+    const raw = body[field];
+    if (raw !== void 0 && typeof raw !== "string") return { ok: false, error: "Ge\xE7ersiz arama kayd\u0131." };
+    const text = (typeof raw === "string" ? raw : field === "query" || field === "selectedGroup" ? "" : "T\xFCm\xFC").slice(0, 100);
+    value[field] = text;
+  }
+  for (const field of CRITERIA_NUMBER_FIELDS) {
+    const raw = body[field];
+    if (raw !== void 0 && typeof raw !== "string") return { ok: false, error: "Ge\xE7ersiz arama kayd\u0131." };
+    value[field] = (typeof raw === "string" ? raw : "").slice(0, 32);
+  }
+  if (body.loanOnly !== void 0 && typeof body.loanOnly !== "boolean") return { ok: false, error: "Ge\xE7ersiz arama kayd\u0131." };
+  value.loanOnly = body.loanOnly === true;
+  return { ok: true, value };
+}
 export {
   filterListings,
   paginate,
-  parseQuery
+  parseQuery,
+  validateSavedSearchCriteria
 };

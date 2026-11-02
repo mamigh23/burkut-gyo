@@ -81,3 +81,54 @@ export function paginate<T>(items: T[], cursor = 0, limit = 50) {
   const end = Math.min(start + limit, items.length)
   return { items: items.slice(start, end), total: items.length, nextCursor: end < items.length ? end : null }
 }
+
+/**
+ * Kayıtlı aramanın sunucuya yazılabilen alanları. İstemcideki `SavedSearch`
+ * tipinin `id`/`workspaceId` dışıdır; sunucu kimliği kendisi üretir.
+ */
+export type SavedSearchCriteria = {
+  name: string
+  query: string
+  type: string
+  propertyType: string
+  district: string
+  neighborhood: string
+  room: string
+  floor: string
+  deed: string
+  priceMin: string
+  priceMax: string
+  areaMin: string
+  areaMax: string
+  loanOnly: boolean
+  selectedGroup: string
+}
+
+const CRITERIA_TEXT_FIELDS = ['query', 'type', 'propertyType', 'district', 'neighborhood', 'room', 'floor', 'deed', 'selectedGroup'] as const
+const CRITERIA_NUMBER_FIELDS = ['priceMin', 'priceMax', 'areaMin', 'areaMax'] as const
+
+/**
+ * Kayıtlı arama gövdesini sistem sınırında doğrular. Saf: aynı girdiye aynı
+ * sonucu verir; sunucu ve istemci aynı kuralı uygular.
+ */
+export function validateSavedSearchCriteria(input: unknown): { ok: true; value: SavedSearchCriteria } | { ok: false; error: string } {
+  if (!input || typeof input !== 'object') return { ok: false, error: 'Geçersiz arama kaydı.' }
+  const body = input as Record<string, unknown>
+  const name = typeof body.name === 'string' ? body.name.trim() : ''
+  if (!name || name.length > 60) return { ok: false, error: 'Arama adı 1–60 karakter olmalı.' }
+  const value = { name } as SavedSearchCriteria
+  for (const field of CRITERIA_TEXT_FIELDS) {
+    const raw = body[field]
+    if (raw !== undefined && typeof raw !== 'string') return { ok: false, error: 'Geçersiz arama kaydı.' }
+    const text = (typeof raw === 'string' ? raw : field === 'query' || field === 'selectedGroup' ? '' : 'Tümü').slice(0, 100)
+    value[field] = text
+  }
+  for (const field of CRITERIA_NUMBER_FIELDS) {
+    const raw = body[field]
+    if (raw !== undefined && typeof raw !== 'string') return { ok: false, error: 'Geçersiz arama kaydı.' }
+    value[field] = (typeof raw === 'string' ? raw : '').slice(0, 32)
+  }
+  if (body.loanOnly !== undefined && typeof body.loanOnly !== 'boolean') return { ok: false, error: 'Geçersiz arama kaydı.' }
+  value.loanOnly = body.loanOnly === true
+  return { ok: true, value }
+}

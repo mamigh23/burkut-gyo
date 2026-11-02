@@ -84,8 +84,10 @@ function App() {
   // Seçili ilan kimlikle tutulur; ayrıntı her zaman güncel liste üzerinden
   // türetilir. Böylece düzenleme/silme/durum sonrası modal bayat veri göstermez.
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [savedIds, setSavedIds] = useState<string[]>(() => readStored('burkut-demo-saved', ['BK-1052']))
-  const [savedSearches, setSavedSearches] = useState<SavedSearch[]>(() => readStored('burkut-demo-searches', []))
+  // Kaydedilen ilanlar ve aramalar sunucuda durur: ilan seçimi kullanıcıya
+  // özel (cihazdan bağımsız), aramalar ofisteki herkesin gördüğü listedir.
+  const [savedIds, setSavedIds] = useState<string[]>([])
+  const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([])
   const [savedSearchesOpen, setSavedSearchesOpen] = useState(false)
   const [searchName, setSearchName] = useState('')
   const [searchNameOpen, setSearchNameOpen] = useState(false)
@@ -173,12 +175,6 @@ function App() {
   const deeds = Array.from(new Set(listings.map((item) => item.deed ?? 'Belirtilmemiş')))
 
   useEffect(() => {
-    try { localStorage.setItem('burkut-demo-saved', JSON.stringify(savedIds)) } catch { /* local persistence is optional */ }
-  }, [savedIds])
-  useEffect(() => {
-    try { localStorage.setItem('burkut-demo-searches', JSON.stringify(savedSearches)) } catch { /* local persistence is optional */ }
-  }, [savedSearches])
-  useEffect(() => {
     try { localStorage.setItem('burkut-demo-import-queues', JSON.stringify(batchQueues)) } catch { setNotice('İçe aktarma kuyruğu bu tarayıcıda saklanamadı; bazı kayıtlar yenilemede kaybolabilir.') }
   }, [batchQueues])
   useEffect(() => {
@@ -207,6 +203,30 @@ function App() {
         setSimulatedEvents((current) => ({ ...current, ...data.events }))
       })
       .catch(() => { if (active) setNotice('Veri sunucusuna ulaşılamadı. Yerel API çalışıyor mu?') })
+    return () => { active = false }
+  }, [officeId, session?.user.id, reloadKey])
+
+  // Kaydedilen ilanlar (kullanıcıya özel) ve kayıtlı aramalar (ofise açık)
+  // sunucudan gelir; ofis değişince yeniden istenir.
+  useEffect(() => {
+    if (!session) return
+    let active = true
+    Promise.all([
+      fetch(`/api/workspaces/${officeId}/saved`).then(async (response) => {
+        if (!response.ok) throw new Error('Kaydedilenler yüklenemedi.')
+        return await response.json() as { savedIds: string[] }
+      }),
+      fetch(`/api/workspaces/${officeId}/searches`).then(async (response) => {
+        if (!response.ok) throw new Error('Kayıtlı aramalar yüklenemedi.')
+        return await response.json() as { searches: Array<Omit<SavedSearch, 'workspaceId'> & { authorName?: string }> }
+      }),
+    ])
+      .then(([saved, searches]) => {
+        if (!active) return
+        setSavedIds(saved.savedIds)
+        setSavedSearches(searches.searches.map((item) => ({ ...item, workspaceId: officeId })))
+      })
+      .catch(() => { if (active) setNotice('Kaydedilenler sunucudan alınamadı.') })
     return () => { active = false }
   }, [officeId, session?.user.id, reloadKey])
 
@@ -292,7 +312,8 @@ function App() {
   }
 
   const visibleListings = useMemo(() => {
-    // "Kaydedilenler" tarayıcıdaki listeye dayanır; sunucu bu seçimi bilemez.
+    // "Kaydedilenler" sunucudaki kullanıcı seçimine dayanır; sayfadaki kartlar
+    // sınırlı olduğu için tam liste yardımcı portföy üzerinden filtrelenir.
     if (savedOnly) {
       return listings
         .filter((item) => savedIds.includes(item.id) && matchesStatusScope(item.status ?? 'active', statusFilter))
@@ -305,16 +326,48 @@ function App() {
     setSubmittedQuery(query)
     setView('portfolio')
   }
-  const toggleSaved = (id: string) => setSavedIds((items) => items.includes(id) ? items.filter((item) => item !== id) : [...items, id])
+  const toggleSaved = (id: string) => {
+    const adding = !savedIds.includes(id)
+    setSavedIds((items) => adding ? [...items, id] : items.filter((item) => item !== id))
+    const request = adding
+      ? fetch(`/api/workspaces/${officeId}/saved`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ listingId: id }) })
+      : fetch(`/api/workspaces/${officeId}/saved?listingId=${encodeURIComponent(id)}`, { method: 'DELETE' })
+    void request.then(async (response) => {
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({})) as { error?: string }
+        throw new Error(result.error ?? 'Kaydedilenler güncellenemedi.')
+      }
+    }).catch((error: unknown) => {
+      // İyimser güncelleme geri alınır; seçim hiçbir zaman sessizce kaybolmaz.
+      setSavedIds((items) => adding ? items.filter((item) => item !== id) : [...items, id])
+      setNotice(error instanceof Error ? error.message : 'Kaydedilenler güncellenemedi.')
+    })
+  }
   const clearFilters = () => { setType('Tümü'); setPropertyType('Tümü'); setDistrict('Tümü'); setNeighborhood('Tümü'); setRoom('Tümü'); setFloor('Tümü'); setDeed('Tümü'); setPriceMin(''); setPriceMax(''); setAreaMin(''); setAreaMax(''); setLoanOnly(false); setSelectedGroup(''); setSavedOnly(false); setQuery(''); setSubmittedQuery(''); setStatusFilter('live') }
   const workspaceSearches = savedSearches.filter((item) => item.workspaceId === officeId)
   const saveCurrentSearch = (event: FormEvent) => {
     event.preventDefault()
     const name = searchName.trim()
     if (!name) return
-    const preset: SavedSearch = { id: `search-${Date.now()}`, workspaceId: officeId, name, query: submittedQuery, type, propertyType, district, neighborhood, room, floor, deed, priceMin, priceMax, areaMin, areaMax, loanOnly, selectedGroup }
-    setSavedSearches((items) => [preset, ...items])
-    setSearchName(''); setSearchNameOpen(false); setNotice('Arama bu çalışma alanına kaydedildi'); window.setTimeout(() => setNotice(''), 3000)
+    const criteria = { name, query: submittedQuery, type, propertyType, district, neighborhood, room, floor, deed, priceMin, priceMax, areaMin, areaMax, loanOnly, selectedGroup }
+    void apiPost(`/api/workspaces/${officeId}/searches`, { search: criteria })
+      .then((result) => {
+        const saved = result.search as Omit<SavedSearch, 'workspaceId'> & { authorName?: string }
+        setSavedSearches((items) => [{ ...saved, workspaceId: officeId }, ...items])
+        setSearchName(''); setSearchNameOpen(false); setNotice('Arama bu çalışma alanına kaydedildi'); window.setTimeout(() => setNotice(''), 3000)
+      })
+      .catch((error: unknown) => setNotice(error instanceof Error ? error.message : 'Arama kaydedilemedi.'))
+  }
+  const deleteSavedSearch = (id: string) => {
+    setSavedSearches((items) => items.filter((item) => item.id !== id))
+    void fetch(`/api/workspaces/${officeId}/searches/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      .then(async (response) => {
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({})) as { error?: string }
+          throw new Error(result.error ?? 'Arama silinemedi.')
+        }
+      })
+      .catch((error: unknown) => { setNotice(error instanceof Error ? error.message : 'Arama silinemedi.'); reloadWorkspace() })
   }
   const applySavedSearch = (preset: SavedSearch) => {
     setQuery(preset.query); setSubmittedQuery(preset.query); setType(preset.type); setPropertyType(preset.propertyType); setDistrict(preset.district); setNeighborhood(preset.neighborhood); setRoom(preset.room); setFloor(preset.floor); setDeed(preset.deed); setPriceMin(preset.priceMin); setPriceMax(preset.priceMax); setAreaMin(preset.areaMin); setAreaMax(preset.areaMax); setLoanOnly(preset.loanOnly); setSelectedGroup(preset.selectedGroup); setSavedOnly(false); setView('portfolio'); setSavedSearchesOpen(false)
@@ -541,7 +594,7 @@ function App() {
               <div className="suggestion-row"><span>Popüler aramalar</span><button onClick={() => { setQuery('deniz manzarası'); setSubmittedQuery('deniz manzarası') }}>Deniz manzaralı</button><button onClick={() => { setQuery('krediye uygun'); setSubmittedQuery('krediye uygun') }}>Krediye uygun</button><button onClick={() => { setQuery('bahçe'); setSubmittedQuery('bahçe') }}>Bahçeli</button><button onClick={() => { setQuery('2+1'); setSubmittedQuery('2+1') }}>2+1</button></div>
               <div className="saved-search-actions"><button onClick={() => { setSavedSearchesOpen((open) => !open); setSearchNameOpen(false) }}><Clock3 size={13} /> Aramalarım ve alarmlar <span>{workspaceSearches.length}</span></button><button onClick={() => { setSearchNameOpen((open) => !open); setSavedSearchesOpen(false); setSearchName(submittedQuery || query || '') }}><Check size={13} /> Arama kuralı kaydet</button></div>
               {searchNameOpen && <form className="save-search-form" onSubmit={saveCurrentSearch}><label>Arama adı<input autoFocus maxLength={60} required value={searchName} onChange={(event) => setSearchName(event.target.value)} placeholder="Örn. Kağıthane 2+1 krediye uygun" /></label><button type="submit">Kaydet</button><button type="button" aria-label="Vazgeç" onClick={() => setSearchNameOpen(false)}><X size={15} /></button></form>}
-              {savedSearchesOpen && <div className="saved-search-list">{workspaceSearches.length ? <><p>Arama adına basarak filtreleri geri yükleyin. Yeni içe aktarılan demo ilanları eşleşirse burada uygulama içi uyarı gösterilir.</p>{workspaceSearches.map((preset) => <div className="saved-search-row" key={preset.id}><button className="saved-search-apply" onClick={() => applySavedSearch(preset)}><strong>{preset.name}</strong><small>{[preset.query, preset.district !== 'Tümü' ? preset.district : '', preset.room !== 'Tümü' ? preset.room : '', preset.loanOnly ? 'Krediye uygun' : ''].filter(Boolean).join(' · ') || 'Filtre yok'}</small></button><button className="saved-search-delete" aria-label={`${preset.name} aramasını sil`} onClick={() => setSavedSearches((items) => items.filter((item) => item.id !== preset.id))}><X size={14} /></button></div>)}</> : <p>Bu çalışma alanında kayıtlı arama yok. Filtrelerinizi seçip kaydedin.</p>}</div>}
+              {savedSearchesOpen && <div className="saved-search-list">{workspaceSearches.length ? <><p>Arama adına basarak filtreleri geri yükleyin. Yeni içe aktarılan demo ilanları eşleşirse burada uygulama içi uyarı gösterilir.</p>{workspaceSearches.map((preset) => <div className="saved-search-row" key={preset.id}><button className="saved-search-apply" onClick={() => applySavedSearch(preset)}><strong>{preset.name}</strong><small>{[preset.query, preset.district !== 'Tümü' ? preset.district : '', preset.room !== 'Tümü' ? preset.room : '', preset.loanOnly ? 'Krediye uygun' : ''].filter(Boolean).join(' · ') || 'Filtre yok'}</small></button><button className="saved-search-delete" aria-label={`${preset.name} aramasını sil`} onClick={() => deleteSavedSearch(preset.id)}><X size={14} /></button></div>)}</> : <p>Bu çalışma alanında kayıtlı arama yok. Filtrelerinizi seçip kaydedin.</p>}</div>}
             </section>
 
             <section className="results-toolbar"><div className="results-title"><div><h2>{savedOnly ? 'Kaydedilen ilanlar' : selectedGroup ? `${selectedGroup} ilanları` : statusFilter === 'sold' ? 'Satılan ilanlar' : statusFilter === 'archived' ? 'Arşivdeki ilanlar' : statusFilter === 'all' ? 'Tüm ilanlar' : 'Portföy ilanları'} <span>{savedOnly ? visibleListings.length : pageState.total}</span></h2><p>{submittedQuery ? `“${submittedQuery}” araması için sonuçlar` : statusFilter === 'live' ? 'Gruplardan bulunan, tekrarları birleştirilmiş ilanlar' : 'Seçili durumdaki ilanlar; portföye dönmek için durum filtresini değiştirin'}</p></div></div><div className="toolbar-actions"><button className={`mobile-filter ${filterOpen ? 'active' : ''}`} onClick={() => setFilterOpen(!filterOpen)}><SlidersHorizontal size={16} /> Filtreler</button><label className="status-scope-control">Durum<select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusScope)} aria-label="İlan durumu filtresi"><option value="live">Canlı portföy</option><option value="sold">Satılanlar</option><option value="archived">Arşiv</option><option value="all">Tümü</option></select><ChevronDown size={13} /></label><div className="dedupe-badge"><Layers2 size={14} /><span>Tekrarlar ayıklandı</span></div><label className="sort-control"><ArrowDownUp size={15} /><select value={sort} onChange={(e) => setSort(e.target.value)}><option>En yeni</option><option>Fiyat: artan</option><option>Fiyat: azalan</option></select><ChevronDown size={14} /></label></div></section>
