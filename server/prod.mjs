@@ -6,10 +6,9 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const distDirectory = resolve(here, '../dist')
 const port = Number(process.env.PORT ?? 4173)
-const host = process.env.HOST ?? '0.0.0.0'
+const host = process.env.HOST ?? '127.0.0.1'
 
-// api.mjs ayarları yüklenme anında okur; ortam değişkenleri kullanıcıdan
-// gelir (NODE_ENV=production, DATA_DIR, PORT). Burada varsayılan atanmaz.
+process.env.NODE_ENV ??= 'production'
 const { createApiHandler } = await import('./api.mjs')
 
 const contentTypes = {
@@ -51,8 +50,15 @@ function sendFile(req, res, filePath) {
 }
 
 const server = createServer((req, res) => {
-  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
-  const pathname = decodeURIComponent(url.pathname)
+  let url
+  let pathname
+  try {
+    url = new URL(req.url ?? '/', 'http://localhost')
+    pathname = decodeURIComponent(url.pathname)
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+    return res.end('Geçersiz adres.')
+  }
 
   if (pathname.startsWith('/api/')) {
     // api.mjs uç noktaları kök göreli bekler (`/api` öneki Vite tarafından

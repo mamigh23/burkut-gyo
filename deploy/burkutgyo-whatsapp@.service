@@ -1,0 +1,18 @@
+[Unit]
+Description=Burkut GYO WhatsApp koprusu (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=burkutgyo
+WorkingDirectory=/opt/burkutgyo/whatsapp-bridge
+Environment=WORKSPACE_ID=%i
+Environment=BRIDGE_DATA_DIR=/var/lib/burkutgyo/bridge
+EnvironmentFile=/etc/burkutgyo/whatsapp/%i.env
+ExecStart=/usr/bin/env node /opt/burkutgyo/whatsapp-bridge/index.mjs
+Restart=on-failure
+RestartSec=15s
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

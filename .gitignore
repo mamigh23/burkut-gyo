@@ -1,8 +1,50 @@
+# Dependencies, builds and test output
 node_modules/
 dist/
 *.tsbuildinfo
-data/
-e2e/.data/
 test-results/
 playwright-report/
+coverage/
 
+# Environment files and private credentials
+.env*
+*.env
+*.env.*
+!.env.example
+!*.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Customer data, sessions, messages and media
+data/
+e2e/.data/
+*.sqlite*
+*.db
+.wwebjs_auth/
+.wwebjs_cache/
+.socket_auth/
+.ingest-outbox/
+.connection-scope.json
+creds.json
+qr.html
+
+# Local exports, logs, screenshots and diagnostics
+*.zip
+*.log
+.tmp*
+hig-*.png
+.hig/
+
+# Local assistant and editor state
+.abacusai/
+.claude/
+.claude-flow/
+.swarm/
+.mcp.json
+CLAUDE.md
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

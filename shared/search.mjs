@@ -26,6 +26,8 @@ function filterListings(listings, params) {
     if (params.rooms && params.rooms !== "T\xFCm\xFC" && fold(listing.rooms) !== fold(params.rooms)) return false;
     if (params.floor && params.floor !== "T\xFCm\xFC" && (listing.floor ?? "Belirtilmemi\u015F") !== params.floor) return false;
     if (params.deed && params.deed !== "T\xFCm\xFC" && (listing.deed ?? "Belirtilmemi\u015F") !== params.deed) return false;
+    if ((params.minPrice != null || maxPrice != null) && !(listing.price > 0)) return false;
+    if ((params.minArea != null || params.maxArea != null) && !(listing.area > 0)) return false;
     if (params.minPrice != null && listing.price < params.minPrice) return false;
     if (maxPrice != null && listing.price > maxPrice) return false;
     if (params.minArea != null && listing.area < params.minArea) return false;

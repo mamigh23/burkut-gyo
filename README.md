@@ -1,78 +1,145 @@
-# Bürküt GYO · İlan Portföyü
+<p align="center">
+  <img src="public/favicon.svg" width="76" height="76" alt="Bürküt GYO logosu" />
+</p>
 
-WhatsApp gruplarında paylaşılan ilanları tek portföyde arama fikrini uygulayan, çok ofisli, çalışan web uygulaması.
+<h1 align="center">Bürküt GYO</h1>
 
-## Çalıştırma
+<p align="center"><strong>WhatsApp gruplarındaki emlak ilanlarını aranabilir bir portföyde toplayan, firma bazında çalışan gayrimenkul SaaS uygulaması.</strong></p>
 
-Geliştirme (Vite, sıcak yenileme):
+Danışman, üyesi olduğu gruplardaki ilanları uygulamada arar; fiyatı, konumu, özellikleri ve paylaşan kişiyi tek ekranda inceler. Tekrar paylaşımlar mevcut ilanla eşleştirilir, değişen bilgiler ve kaynaklar geçmişte tutulur. Her firmanın kullanıcıları, portföyü ve WhatsApp bağlantısı kendi çalışma alanına bağlıdır.
 
-```bash
-npm install
+## Neler yapar?
+
+- **Grup ilanlarını toplar.** QR ile eşleştirilen WhatsApp hesabının grup mesajları ve telefondan sağlanan geçmiş işlenir. Fotoğraf ve videolar ilgili ilana eklenir.
+- **İlan bilgilerini çıkarır.** Fiyat, konum, oda, brüt/net metrekare, kat, özellikler, tapu, kredi uygunluğu ve mesajda bulunan diğer bilgiler ayrıştırılır. Eksik alanlar **Belirtilmemiş** gösterilir.
+- **Tekrarları ve değişiklikleri izler.** Yeniden gelen mesajlar tekilleştirilir; eşleşen ilanların kaynak grupları, paylaşanları ve fiyat geçmişi korunur.
+- **Aramayı kolaylaştırır.** Doğal dilde arama, fiyat/metrekare aralıkları, konum, oda, kat, tapu, kredi ve durum filtreleri; sıralama, sayfalama, kaydedilenler ve kayıtlı aramalar bulunur.
+- **SaaS yönetimi sunar.** Platform yöneticisi firmaları ve kullanıcıları oluşturur; kullanıcı limitlerini, rolleri ve süreli/süresiz erişimi yönetir. Süresi dolan firmalarda yenileme bildirimi gösterilir.
+- **Firma verilerini ayırır.** Aktarım anahtarları, köprü süreçleri, WhatsApp oturumları, mesaj geçmişleri, kuyruklar ve medya erişimi firmaya bağlıdır.
+
+## Kullanım akışı
+
+```mermaid
+flowchart LR
+    A[Danışmanın WhatsApp grupları] --> B[Firmaya özel WhatsApp köprüsü]
+    B --> C[Firma anahtarı ve erişim kontrolü]
+    C --> D[İlan ayrıştırma ve tekrar eşleştirme]
+    D --> E[Firmanın portföyü ve medya dosyaları]
+    E --> F[Firmanın yetkili kullanıcıları]
+```
+
+Her firma için **ayrı bir köprü süreci ve ayrı bir WhatsApp eşleştirmesi** gerekir. Aynı firmadaki kullanıcılar ortak portföyü kullanır. Başka firmanın anahtarıyla aktarım ve üyelik olmadan ilan/medya erişimi reddedilir.
+
+## Teknoloji
+
+| Katman | Altyapı |
+| --- | --- |
+| Web arayüzü | React 18, TypeScript, Vite, CSS, Lucide |
+| Uygulama sunucusu | Node.js 24+, HTTP API |
+| Kalıcı veri | Node.js `node:sqlite`, firma kapsamlı kayıtlar |
+| WhatsApp köprüsü | Baileys, QR eşleştirmesi, bağımsız Node süreci |
+| Doğrulama | Vitest, Playwright, iki firmalı aktarım ve QR kontrolleri |
+| Yayın | Linux/systemd veya cPanel Node.js; HTTPS üzerinden erişim |
+
+## Yerelde çalıştırma
+
+**Gereksinim:** Node.js 24 veya üzeri ve npm.
+
+```sh
+npm ci
 npm run dev
 ```
 
-Çalışan uygulama (derlenmiş sürüm, tek süreç):
+Vite'ın gösterdiği adresi açın. Geliştirme ortamındaki hesap: `demo@burkut.test` / `BurkutDemo2026!`. Bu hesap üretimde kullanılamaz. İlan örnekleri yalnızca otomatik testlerin geçici veritabanlarına eklenir.
 
-```bash
-npm run serve      # = npm run build && npm start
+### WhatsApp bağlantısı
+
+Köprü paketlerini kurun:
+
+```sh
+npm ci --prefix whatsapp-bridge --omit=optional
 ```
 
-`npm start` derlenmiş `dist/` klasörünü ve `/api` uç noktalarını aynı sunucudan sunar
-(varsayılan `http://localhost:4173`). Yerel API, Node.js 24'ün yerleşik SQLite modülünü kullanır.
+Windows'ta proje klasöründe:
 
-### Ortam değişkenleri
+```powershell
+.\WhatsApp-Yayin-Koprusu.cmd
+```
 
-| Değişken | Varsayılan | Açıklama |
-|---|---|---|
-| `PORT` | `4173` | Üretim sunucusunun portu |
-| `HOST` | `0.0.0.0` | Dinlenen adres |
-| `DATA_DIR` | `./data` | SQLite dosyası ve medyanın kökü. Yedeklemek için bu klasörü kopyalayın. |
-| `NODE_ENV` | — | `production` ise çerez `Secure` olur ve demo hesap tohumlanmaz. |
-| `BURKUT_DEMO_PASSWORD` | `BurkutDemo2026!` | Geliştirme demo hesabının parolası |
+**4** seçin, firmanın **WhatsApp kaynak akışı** ekranından üretilen anahtarını girin ve aynı ekrandaki QR kodunu okutun. Kayıtlı bağlantıyı kullanmak için anahtar sorusunda Enter'a basın. Windows başlatıcısı doğrulanan anahtarı mevcut Windows kullanıcısına özel şifrelenmiş biçimde saklar.
 
-### Yedekleme
+Birden fazla firma için ayrı köprü pencereleri/süreçleri kullanılır. Köprü Chrome gerektirmez. Sürekli aktarım için köprü sürecinin çalışmaya devam etmesi gerekir.
 
-Verinin tamamı `DATA_DIR` altındadır: `burkut-dev.sqlite` (+ `-wal`, `-shm`) ve `media/`.
-Sunucuyu durdurup bu klasörü kopyalamak tutarlı bir yedek verir.
+Ayarlar, grup filtresi, geçmiş sınırları ve Linux servisleri: [WhatsApp köprüsü rehberi](whatsapp-bridge/README.md).
+
+## Platform yöneticisi ve yayın
+
+Üretim ayarlarının başlangıcı [.env.example](.env.example) dosyasıdır. Kendi özel ortam dosyanızda yönetici e-posta, ad ve parolasını tanımlayın. Yönetici parolası en az 12 karakter olmalıdır; gerçek değerler depoya eklenmez.
+
+```sh
+npm run build
+node --env-file=.env server/prod.mjs
+```
+
+Sunucu derlenmiş `dist/` klasörünü ve API'yi aynı süreçte sunar; varsayılan adres `127.0.0.1:4173` olur. Üretimde HTTPS gerekir. `DATA_DIR`, veritabanı ve medyayı tutan kalıcı dizine ayarlanmalıdır.
+
+Platform yöneticisi hesabı `BURKUT_PLATFORM_ADMIN_EMAIL`, `BURKUT_PLATFORM_ADMIN_NAME` ve ilk kurulumda `BURKUT_PLATFORM_ADMIN_PASSWORD` ile oluşturulabilir. İlk kurulumdan sonra ad/parola ayarları kaldırılabilir; platform yetkisi için e-posta ayarı korunur. Oluşmuş hesabın parolası ortam değişkeni değiştirilerek sıfırlanmaz.
+
+- [Linux yayın rehberi](deploy/YAYIN.md)
+- [cPanel kurulum rehberi](deploy/cpanel/KURULUM.md)
+- [Örnek servis ayarları](deploy/production.env.example)
+
+GitHub'a kaynak kod göndermek canlı hostingi otomatik güncellemez. Derleme, uygulama dosyaları ve kalıcı veriler yayın rehberine göre yönetilir.
 
 ## Testler
 
-```bash
-npm test        # birim testleri (ayrıştırma, eşleştirme, arama)
-npm run test:e2e  # derler ve gerçek tarayıcıda uçtan uca testleri çalıştırır
+```sh
+npm ci --prefix whatsapp-bridge --omit=optional
+npm test
+npm run build
+npx playwright install chromium
+npx playwright test
 ```
 
-Uçtan uca testler `e2e/.data` altında ayrı bir veritabanı kullanır; geliştirme verisine dokunmaz.
+Firma ayrımını ayrı çalıştırmak için:
 
-## Uygulamada deneyin
+```sh
+npx playwright test e2e/whatsapp-companies.spec.ts e2e/whatsapp-isolation.spec.ts
+```
 
-- Giriş ekranında örnek hesapla devam edin: `demo@burkut.test` / `BurkutDemo2026!`.
-- Arama kutusuna `Kağıthane'de 5 milyon altı, krediye uygun 2+1` yazıp Enter'a basın.
-- Fiyat, metrekare, mahalle, kat, tapu ve kredi uygunluğu filtrelerini birlikte kullanın.
-- `Kaydedilenler` menüsünden kaydettiğiniz ilanları ayrı listeleyin; seçiminiz tarayıcıda korunur.
-- Arama ve filtrelerinizi adlandırıp çalışma alanına göre tarayıcıda saklayın; kaydedilmiş aramayı seçerek ölçütleri geri yükleyin.
-- Kartlarda tekrar paylaşım sayısını ve ilan ayrıntılarında kaynak grup / paylaşan / fiyat geçmişini inceleyin.
-- İlan ayrıntısında **Düzenle** ile başlık, fiyat, alan, tapu, kredi ve açıklamayı güncelleyin; **Durum** menüsünden aktif / rezerve / satıldı / kiralandı / çekildi / arşivde seçin; **İlanı sil** ile kaydı portföyden kaldırın. Değişiklikler sunucuda saklanır ve ofisin diğer üyelerine de yansır.
-- `Mesajdan ilan al` düğmesine basıp WhatsApp'tan seçtiğiniz mesajı yapıştırın. Fiyat, brüt/net m², oda, kat, bazı özellikler, tapu, kredi ve konum metinden ön doldurulur; alanları kontrol edip düzeltin. Fotoğraf/video dosyalarını aynı formdan ekleyebilirsiniz. Aynı tür, emlak türü, ilçe, mahalle ve oda düzeninde, alanı en fazla %15 farklı olan kayıt mevcut ilana eşleşir. Hiç kaynak grubu olmayan yeni bir ofiste grup adını forma elle yazabilirsiniz.
-- `Sohbet dışa aktarımı` düğmesinden WhatsApp grubunu `.txt` olarak dışa aktarıp toplu inceleme kuyruğuna alın. Adayları gönderen/tarih/metinde arayın; bekleyen, olası tekrar, eklenen ve atlananları ayrı filtreleyin. Olası tekrar uyarısı bilinen mahalle/ilçe, ilan türü, oda ve alan benzerliğini kullanır; bu bir inceleme ipucudur, otomatik birleştirme kararı değildir.
-- Üstteki çalışma alanı menüsünden ofisler arasında geçiş yapın; seçiminiz yenilemede korunur. Aynı menüden yeni ofis oluşturun.
-- `Ekip ve erişim` ekranında üyeleri görün, yönetici/danışman davet bağlantısı üretip kopyalayın ve bekleyen davetleri takip edin.
-- `Kaynak gruplar` bölümünde grup akışını arayın ve **Tekrar paylaşımı simüle et** düğmesini kullanın.
+İki bağımsız gerçek QR kodunu geçici firmalarla doğrulamak için:
 
-## Mimari kısa not
+```sh
+node whatsapp-bridge/scripts/verify-qr.mjs --two-companies
+```
 
-- `src/App.tsx` — arayüz, ekranlar ve modallar.
-- `src/parse.ts` — saf fonksiyonlar: Türkçe sayı okuma, WhatsApp `.txt` ayrıştırma, olası-tekrar kümeleme, ilan kimliği. Birim testleri burayı kapsar.
-- `src/data.ts` — tipler ve `formatPrice`; demo ofis listesi buradan gelir.
-- `server/api.mjs` — `/api` uç noktaları (Vite dev plugin'i ve üretim sunucusu aynı işleyiciyi kullanır).
-- `server/store.mjs` — SQLite şeması, göçler ve `DATA_DIR` çözümlemesi.
-- `server/seed.mjs` + `shared/offices.json` — demo ofis ve ilanlarının tek seferlik tohumlanması.
-- `server/prod.mjs` — `dist/` ve API'yi birlikte sunan üretim sunucusu.
+Testler geçici veritabanları kullanır. İlan/medya ayrımı, aynı mesaj kimliği, fiyat geçmişi, çapraz erişimin reddi, kuyruk kurtarma, anahtar iptali ve süreç yeniden başlatma kontrol edilir. [Firma ayrımı test raporu](WHATSAPP-FIRMA-IZOLASYON-TESTI.md), gerçek telefonlarla doğrulamanın kapsamını da açıklar.
 
-## Sınırlar
+## Kaynak yapısı
 
-İlan verileri örnektir ve WhatsApp'a otomatik bağlanılmaz. Toplu inceleme yalnızca WhatsApp'ın metin dışa aktarımını okur; her mesajı danışman tek tek onaylar. Seçilen fotoğraf/video dosyaları en fazla 20 MB/dosya ve 8 dosya/ilan sınırıyla `DATA_DIR/media/` altında saklanır; medya indirme isteği çalışma alanı üyeliği gerektirir. Mesajdan aktarım, metin kurallarıyla bazı alanları ön doldurur; kullanıcı kontrolü gerekir ve AI servisi kullanmaz. Yinelenen ilan eşleşmesi deterministik alan kurallarıyla yapılır, gerçek AI doğrulaması değildir. Kaydedilen aramalar, kaydedilen ilanlar ve sohbet inceleme kuyruğu tarayıcıda kalır; portföy, ekip, davetler ve ilan geçmişi SQLite'ta saklanır.
+```text
+src/                  Portföy, ilan ayrıntıları, profil ve platform yönetimi
+server/               API, üyelik, kullanıcılar, SQLite ve ilan aktarımı
+shared/               Sunucu ve arayüzün kullandığı derlenmiş arama modülü
+whatsapp-bridge/      Firma başına WhatsApp bağlantısı ve aktarım kuyruğu
+tests/                Birim testleri ve köprü test yardımcıları
+e2e/                  Tarayıcı testleri ve geçici test verileri
+deploy/               Linux ve cPanel yayın ayarları
+public/               Logo ve favicon
+```
 
-Parola sıfırlama, kurumsal kimlik sağlayıcısı, davetlerin e-posta ile teslimi, ödeme ve otomatik yedekleme henüz yoktur. Üretim dağıtımı için TLS sonlandırması ters proxy'de yapılmalı, `DATA_DIR` kalıcı bir diskte tutulmalı ve düzenli yedek alınmalıdır.
+## Mevcut kapsam
 
-Teknik keşif notu: [WHATSAPP-FIZIBILITE.md](./WHATSAPP-FIZIBILITE.md) · Yol haritası: [ROADMAP.md](./ROADMAP.md)
+İlan ayrıştırma, tekrar eşleştirme ve arama uygulamadaki metin kurallarıyla çalışır; varsayılan olarak harici bir yapay zekâ servisi bağlı değildir. Yanlış eşleşmeler ve eksik bilgiler kullanıcı kontrolü gerektirebilir.
+
+QR bağlantısı Baileys üzerinden WhatsApp Web protokolünü kullanır; Meta'nın resmî WhatsApp Business API entegrasyonu değildir. Geçmişin kapsamını WhatsApp'ın sağladığı veriler belirler; tüm eski mesajların getirileceği garanti edilmez.
+
+Üyelik süresi ve kullanıcı limitleri yönetilebilir. Otomatik ödeme tahsilatı, faturalandırma, kendi kendine abonelik satın alma, parola kurtarma ve merkezi köprü işletimi sonraki geliştirme konularıdır. Aylık/yıllık üyelik ürünün ticari modelidir; ödeme sağlayıcısı henüz bağlı değildir.
+
+Veritabanları, gerçek mesajlar/medyalar, WhatsApp oturumları, anahtarlar, günlükler ve yerel dağıtım ZIP'leri kaynak depoya dahil edilmez. `.gitignore` bu dosyaları dışarıda tutar.
+
+## Yol haritası
+
+[Geliştirme yol haritası](ROADMAP.md) · [İlk WhatsApp fizibilite notları](WHATSAPP-FIZIBILITE.md) · [Köprü rehberi](whatsapp-bridge/README.md)
+
+Bu depo için ayrıca bir açık kaynak lisansı tanımlanmamıştır. Kullanılan üçüncü taraf paketlerin lisansları kendilerine aittir.

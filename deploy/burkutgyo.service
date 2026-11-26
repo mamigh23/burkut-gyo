@@ -1,0 +1,14 @@
+[Unit]
+Description=Burkut GYO web uygulamasi
+After=network.target
+
+[Service]
+User=burkutgyo
+WorkingDirectory=/opt/burkutgyo
+EnvironmentFile=/etc/burkutgyo/production.env
+ExecStart=/usr/bin/env node server/prod.mjs
+Restart=on-failure
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

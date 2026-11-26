@@ -1,5 +1,7 @@
 # WhatsApp grup ilanlarını alma: fizibilite kararı
 
+> Bu belge ilk planlama aşamasının araştırma notudur. Güncel uygulamada Baileys tabanlı, firma başına ayrı çalışan bir QR köprüsü vardır. Bu teknik uygulama, resmî Meta API erişiminin doğrulandığı anlamına gelmez. Mevcut kurulum için [köprü rehberini](whatsapp-bridge/README.md) kullanın.
+
 **Kontrol tarihi:** 23 Ekim 2026  
 **Karar:** Bürküt GYO'nun temel vaadi olan danışmanın mevcut WhatsApp gruplarını otomatik izleme, bugün doğrulanmış/resmî bir bağlantı olarak sunulamaz. WhatsApp entegrasyonunu bu varsayımla üretime taşımayın.
 

@@ -1,0 +1,117 @@
+.app-body.account-only { grid-template-columns: minmax(0, 1fr); max-width: 1120px; }
+
+.app-shell.platform-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+  min-height: 0;
+}
+.app-body.platform-body { grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 1280px; min-height: 0; }
+.main-content.platform-main { display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 16px 0; }
+.platform-main > h1 { margin: 0; font-size: clamp(20px, 3vw, 26px); }
+.platform-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+  gap: 12px;
+}
+.platform-grid > .team-panel { min-width: 0; min-height: 0; padding: 14px; }
+.platform-grid h2, .platform-dialog h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.platform-grid h3 { margin: 0; font-size: 15px; }
+.platform-companies, .platform-company-detail, .platform-user-section { display: flex; flex-direction: column; min-height: 0; gap: 10px; }
+.platform-user-section { flex: 1; }
+.platform-card-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.platform-card-header > div { min-width: 0; }
+.platform-grid .platform-card-header p { margin: 4px 0 0; }
+.platform-switch { display: flex; gap: 4px; padding: 3px; border-radius: 8px; background: var(--fill-tertiary); align-self: start; }
+.platform-switch button { min-height: 38px; padding: 6px 12px; border: 0; border-radius: 6px; background: transparent; color: var(--label); cursor: pointer; }
+.platform-switch button[aria-pressed='true'] { background: var(--secondary-system-grouped-background); box-shadow: 0 1px 3px #0002; font-weight: 600; }
+.platform-grid p, .platform-field small { color: var(--label-secondary); }
+.platform-grid p { margin: 6px 0 12px; }
+.platform-form, .platform-company-list { display: grid; gap: 10px; }
+.platform-company-list { min-height: 0; align-content: start; overflow: auto; }
+.platform-company-list button {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--label);
+  background: var(--secondary-system-grouped-background);
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.platform-company-list button span, .platform-user-list span { color: var(--label-secondary); font-size: 13px; }
+.platform-company-list button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); }
+.platform-field { display: grid; gap: 5px; min-width: 0; font-weight: 600; }
+.platform-field input, .platform-field select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--label);
+  background: var(--system-background);
+}
+.platform-limit-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.platform-limit-form .platform-field { width: 180px; max-width: 100%; }
+.platform-grid .secondary-button, .platform-grid .search-button { min-height: 40px; }
+.platform-form .search-button { justify-content: center; margin-top: 4px; }
+.platform-grid button:disabled, .platform-dialog button:disabled { opacity: .55; cursor: default; }
+.platform-grid .platform-error, .platform-dialog .platform-error, .platform-grid .platform-danger, .platform-dialog .platform-danger { color: var(--system-red); }
+.platform-grid .platform-expired { color: var(--system-red); }
+.platform-grid .platform-status { color: var(--label); padding: 10px; margin: 0; background: var(--accent-soft); border-radius: 8px; }
+.renewal-panel { max-width: 640px; padding: clamp(16px, 4vw, 32px); margin: 0 auto 24px; }
+.renewal-panel p { color: var(--label-secondary); overflow-wrap: anywhere; }
+.renewal-panel h1 { margin: 8px 0; }
+.renewal-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 20px; }
+.renewal-actions .secondary-button { min-height: 44px; }
+.platform-user-list, .platform-company-forms { min-height: 0; overflow: auto; }
+.platform-user-list { list-style: none; padding: 0; margin: 0; }
+.platform-user-list li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  border-top: 1px solid var(--separator);
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.platform-user-identity { display: grid; min-width: 0; }
+.platform-user-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.platform-company-forms { display: grid; align-content: start; gap: 16px; }
+.platform-company-forms section { border-top: 1px solid var(--separator); padding: 12px 2px 2px; }
+.platform-company-forms h3 { margin-bottom: 8px; }
+.platform-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(460px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 16px;
+  color: var(--label);
+  background: var(--secondary-system-grouped-background);
+  border: 1px solid var(--separator);
+  border-radius: 12px;
+}
+.platform-dialog::backdrop { background: #0008; }
+.platform-dialog header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.platform-dialog p { margin: 0; overflow-wrap: anywhere; }
+.platform-toggle { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+
+@media (max-width: 680px) {
+  .platform-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .platform-company-list { max-height: clamp(60px, 16dvh, 150px); }
+  .platform-grid > .team-panel { padding: 10px; }
+}
+@media (max-height: 535px) {
+  .app-shell.platform-shell { height: auto; min-height: 100dvh; }
+  .platform-company-list { max-height: 170px; }
+  .platform-user-list { max-height: 340px; }
+}

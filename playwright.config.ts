@@ -21,7 +21,6 @@ export default defineConfig({
     env: {
       PORT: '4180',
       HOST: '127.0.0.1',
-      DATA_DIR: 'e2e/.data',
       BURKUT_DEMO_PASSWORD: 'BurkutDemo2026!',
     },
   },

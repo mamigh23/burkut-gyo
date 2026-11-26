@@ -59,6 +59,8 @@ export function filterListings<T extends Listing>(listings: T[], params: SearchP
     if (params.rooms && params.rooms !== 'Tümü' && fold(listing.rooms) !== fold(params.rooms)) return false
     if (params.floor && params.floor !== 'Tümü' && (listing.floor ?? 'Belirtilmemiş') !== params.floor) return false
     if (params.deed && params.deed !== 'Tümü' && (listing.deed ?? 'Belirtilmemiş') !== params.deed) return false
+    if ((params.minPrice != null || maxPrice != null) && !(listing.price > 0)) return false
+    if ((params.minArea != null || params.maxArea != null) && !(listing.area > 0)) return false
     if (params.minPrice != null && listing.price < params.minPrice) return false
     if (maxPrice != null && listing.price > maxPrice) return false
     if (params.minArea != null && listing.area < params.minArea) return false

@@ -36,10 +36,10 @@
      rengi (yeşil) yalnızca vurgu ve etkileşim için kullanılıyor.
      [HIG: color] "Avoid using the same color to mean different things." */
   --label: #000;
-  --label-secondary: rgba(60, 60, 67, .6);
+  --label-secondary: #50565d;
   --label-tertiary: rgba(60, 60, 67, .3);
   --label-quaternary: rgba(60, 60, 67, .18);
-  --placeholder: rgba(60, 60, 67, .3);
+  --placeholder: #626970;
   --separator: rgba(60, 60, 67, .29);
   --separator-opaque: #c6c6c8;
   --fill-primary: rgba(120, 120, 128, .2);
@@ -52,7 +52,7 @@
   --system-grouped-background: #f2f2f7;
   --secondary-system-grouped-background: #fff;
 
-  --system-green: #248a3d;
+  --system-green: #1d7133;
   --system-blue: #007aff;
   --system-orange: #c93400;
   --system-red: #d70015;
@@ -64,6 +64,8 @@
      "krediye uygun" gibi durum bilgileriyle aynı dili konuşsun. */
   --accent: var(--system-green);
   --accent-soft: rgba(36, 138, 61, .12);
+  --muted: var(--label-secondary);
+  --on-danger: #fff;
 
   /* ---- Materyal ----------------------------------------------------------
      [HIG: materials] "Materials help visually separate foreground elements,
@@ -106,7 +108,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --label: #fff;
-    --label-secondary: rgba(235, 235, 245, .6);
+    --label-secondary: #b4b7bf;
     --label-tertiary: rgba(235, 235, 245, .3);
     --label-quaternary: rgba(235, 235, 245, .18);
     --placeholder: rgba(235, 235, 245, .3);
@@ -125,7 +127,8 @@
     --system-green: #30d158;
     --system-blue: #0a84ff;
     --system-orange: #ff9f0a;
-    --system-red: #ff453a;
+    --system-red: #ff756c;
+    --on-danger: #290905;
     --system-teal: #40c8e0;
     --system-indigo: #5e5ce6;
     --system-brown: #ac8e68;
@@ -153,6 +156,14 @@
   }
 }
 
+@media (prefers-color-scheme: dark) and (prefers-contrast: more) {
+  :root {
+    --label-secondary: #e0e0e6;
+    --label-tertiary: #b4b7bf;
+    --separator: #747478;
+  }
+}
+
 /* ---------------------------------------------------------------- Temel ---- */
 
 body {
@@ -171,7 +182,7 @@ body {
 /* [HIG: typography] "Use font sizes that most people can read easily" —
    minimum okunabilir boyut Caption 1 (11 pt). Eski arayüzde 9 px metinler
    vardı; hepsi en az 11 px'e çıkarıldı. */
-.app-shell, .app-shell button, .app-shell input, .app-shell select, .app-shell textarea {
+.app-shell, .app-shell :where(button, input, select, textarea) {
   font-family: var(--font-system);
   color: var(--label);
 }
@@ -597,6 +608,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     flex-direction: row;
     align-items: stretch;
     gap: 0;
+    margin: 0;
     min-height: 0;
     height: calc(56px + env(safe-area-inset-bottom, 0px));
     padding: 0 4px env(safe-area-inset-bottom, 0px);
@@ -630,7 +642,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     font-size: var(--text-caption-2);
     font-weight: 500;
     text-align: center;
-    white-space: nowrap;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.15;
   }
   .sidebar > .nav-link > svg { width: 22px; height: 22px; color: inherit; }
   .sidebar > .nav-link.selected {
@@ -639,6 +654,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     font-weight: 600;
   }
   .sidebar > .nav-link .nav-count { display: none; }
+  .mobile-filter { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-height-touch); padding: 0 10px; border: 1px solid var(--separator); border-radius: var(--radius-small); background: var(--system-background); color: var(--label); cursor: pointer; }
+  .mobile-filter.active { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+  .mobile-filter-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; padding: 12px; border: 1px solid var(--separator); border-radius: var(--radius-medium); background: var(--secondary-system-grouped-background); }
+  .mobile-filter-panel .filter-label { margin: 0; min-width: 0; }
+  .mobile-filter-panel .check-filter { grid-column: 1 / -1; margin: 0; }
   .sidebar > .sidebar-bottom {
     display: flex;
     flex: 0 0 auto;
@@ -822,6 +842,129 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .suggestion-row > span { font-weight: 600; }
 
 /* ============================================================================
+   Koyu mod kapsam tamamlama.
+
+   Yukarıdaki iki koyu mod bloğu (`:692`, `:774`) elle seçilmiş sınıf
+   listeleri kullanıyor; listede olmayan her eleman koyu modda bozuk kalıyordu.
+   En yaygın hatası da şuydu: metin `var(--label)` ile beyaza dönüyor ama
+   taşıyıcı yüzey (`.card-body`, `.detail-main` …) `styles.css`'teki beyaz
+   literalinde kalıyor → 1.00:1, yani beyaz üstüne beyaz.
+
+   Bu katman hig.css'in en sonunda olduğu için hem kendi temel kurallarını
+   (eşit özgüllük, sonra gelen kazanır) hem de styles.css'i yener.
+   Mevcut kural değiştirilmiyor; yalnızca ekleme yapılıyor.
+
+   Not: Hâlâ elle yazılmış bir liste. Bu dosyada yeni bir sınıf koyu modda
+   bozuk görünürse buraya eklenmeli. Kalıcı çözüm: styles.css'teki literal
+   renkleri token'a taşımak (ROADMAP'te ayrı iş).
+   ========================================================================== */
+
+@media (prefers-color-scheme: dark) {
+  /* -- 1. Yüzeyler -------------------------------------------------------
+     :692 listesinde eksik olan, `styles.css`'te beyaz/zeminsiz kalan
+     taşıyıcılar. En yüksek kazanç burası: tek başına beyaz-üstü-beyaz
+     hatalarının çoğunu kapatıyor. */
+  .card-body, .detail-main, .detail-topbar, .intake-heading,
+  .groups-summary, .group-list, .empty-state, .mobile-filter-panel,
+  .source-group-icon, .batch-linked-listing, .side-card-heading,
+  .quick-card, .saved-search-list, .source-group-row, .summary-icon,
+  .empty-icon, .group-avatar, .intake-icon, .side-icon, .demo-panel-icon,
+  .integration-note-icon, .role-badge, .invite-link, .team-group-list > span {
+    background-color: var(--secondary-system-background);
+    color: var(--label);
+  }
+
+  /* `<html>` zeminini styles.css:4 sabitliyor ve hig hiç :root zemini
+     yazmıyordu; sayfa taşmasında açık renk sızıyordu. */
+  :root { background: var(--system-grouped-background); }
+
+  /* -- 2. Birincil metin (styles.css'te sabit koyu kalmışlar) ------------ */
+  .card-time, .card-specs, .card-sources, .card-location, .office-logout,
+  .profile-button, .active-context, .dedupe-badge, .results-title h2 > span,
+  .detail-tabs > button > span, .feature-list span, .side-tip, .source-count,
+  .poster-row strong, .merged-note, .source-group-row strong,
+  .batch-message p, .batch-linked-listing strong, .batch-duplicate-details,
+  .intake-field, .team-group-form input, .back-button, .detail-save,
+  .media-gallery-select, .status-control, .listing-edit-form h3,
+  .delete-confirm, .team-person small, .auth-form label, .auth-demo-note,
+  .auth-brand strong span, .auth-title > span, .invite-link span,
+  .saved-search-apply strong, .save-search-form label, .request-count {
+    color: var(--label);
+  }
+
+  /* -- 3. İkincil metin -------------------------------------------------- */
+  .batch-instructions, .batch-summary, .batch-instructions p,
+  .batch-instructions small, .team-heading p, .team-panel-heading > span,
+  .auth-title p, .source-retention, .batch-pagination, .team-group-list > span,
+  .field-hint, .media-indicator span, .batch-empty, .saved-search-list > p,
+  .saved-search-apply small, .team-hint, .intake-heading small,
+  .duplicate-review-actions, .team-message, .source-group-row small {
+    color: var(--label-secondary);
+  }
+
+  /* -- 4. Form alanları -------------------------------------------------- */
+  .filter-label select, .range-inputs input, .group-search input,
+  .batch-search input, .team-form input, .team-form select,
+  .team-group-form input, .intake-field input, .intake-field select,
+  .intake-field textarea, .listing-edit-form input, .search-control,
+  .search-control input {
+    background-color: var(--secondary-system-background);
+    color: var(--label);
+    border-color: var(--separator);
+  }
+  .search-control input::placeholder,
+  .intake-field input::placeholder,
+  .batch-search input::placeholder,
+  .group-search input::placeholder {
+    color: var(--label-tertiary);
+  }
+
+  /* -- 5. Durum ve hover sızıntıları -------------------------------------
+     styles.css'in :hover kuralları koyu modda açık zemin geri getiriyordu;
+     hig'in bu durumlar için kuralı yoktu. */
+  .office-option:hover, .office-option.active, .office-logout:hover,
+  .suggestion-row button:hover, .saved-search-actions button:hover,
+  .secondary-button:hover, .outline-button:hover, .group-row:hover,
+  .nav-link:hover, .icon-button:hover, .help-link:hover {
+    background-color: var(--fill-tertiary);
+    color: var(--label);
+  }
+  .suggestion-row button, .saved-search-actions button,
+  .secondary-button, .outline-button, .detail-actions > button,
+  .listing-edit-actions button, .duplicate-review-actions button,
+  .batch-pagination button, .batch-footer button, .batch-message-actions button,
+  .invite-mode button, .batch-file, .batch-status-filters button {
+    background-color: var(--fill-tertiary);
+    color: var(--label);
+    border-color: var(--separator);
+  }
+
+  /* -- 6. Rozetler ve renkli çipler --------------------------------------
+     Bunların sabit renkleri iki modda da yanlıştı (kahverengi metin mavi
+     zeminde); sistem renklerine bağlanıyor. */
+  .type-pill { background-color: var(--fill-primary); color: var(--label); }
+  .type-pill.rent { background-color: var(--system-blue); color: #fff; }
+  .status-pill, .role-badge, .batch-duplicate-badge, .dedupe-badge,
+  .source-status strong, .batch-status-filters button.active {
+    color: var(--label);
+  }
+
+  /* -- 7. Özel / olumsuz durumlar ---------------------------------------- */
+  .batch-error, .intake-error, .auth-error, .delete-confirm,
+  .detail-actions button.danger { color: var(--system-red); }
+  .finance-grid strong.eligible { color: var(--system-green); }
+  .save-button.saved, .save-button:hover { color: var(--system-red); }
+
+  /* -- 8. Kenarlıklar ---------------------------------------------------- */
+  .topbar-divider, .office-dropdown-rule, .sidebar-rule, .source-separator,
+  .card-specs > i, .summary-check, .batch-backdrop, .intake-backdrop {
+    border-color: var(--separator);
+  }
+  .topbar-divider, .office-dropdown-rule, .sidebar-rule, .source-separator,
+  .card-specs > i, .summary-check { background-color: var(--separator); }
+}
+
+/* ============================================================================
    Üçüncü geçiş: responsive yerleşim düzeltmeleri.
    [HIG: layout] "Design a layout that adapts gracefully and consistently…
    respect system-defined safe areas, margins, and guides."
@@ -869,8 +1012,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .results-title h2 { font-size: var(--text-title-3); line-height: var(--leading-title-3); }
   .toolbar-actions {
     flex: 1 1 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    min-width: 0;
     padding-bottom: 2px;
     scrollbar-width: none;
   }
@@ -892,6 +1035,75 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .page-heading-row { margin-bottom: 18px; }
 }
 
+/* ============================================================================
+   Kontrast düzeltmesi — ikinci tur.
+
+   Birinci turda (yukarıdaki koyu mod katmanı) iki hata sınıfı kaldı:
+
+   1. TERS KONTRAST. `--accent` koyu modda `#30d158` — açık bir yeşil. Üstüne
+      konan beyaz metin 2.02:1 veriyor. Yani marka yeşili dolgusu olan her
+      düğme (`.search-button`, `.quick-intake-button`, `.brand-mark`) koyu
+      modda okunmuyor. HIG bu durumu "tint" ile çözer: dolgu rengi kalır,
+      üstündeki metin koyu olur. Burada da öyle yapılıyor — dolgu
+      `--accent`, metin `--accent-tint`.
+
+   2. KAÇAN ZEMİNLER. `styles.css`'teki mint/açık yeşil tonlar
+      (`.dedupe-badge`, `.source-count`, `.merged-note`, `.card-specs > i`,
+      `.source-retention`) yüzey listesine girmemişti; koyu modda açık
+      kalıyorlardı.
+   ========================================================================== */
+
+/* [HIG: color] Accent dolgu üzerindeki metin. Açık modda marka yeşili koyu
+   olduğu için beyaz metin doğru; koyu modda yeşil parlak olduğu için metin
+   koyuya dönüyor. Token aşağıda tanımlı. */
+:root { --accent-tint: #fff; }
+@media (prefers-color-scheme: dark) { :root { --accent-tint: #06210f; } }
+
+.brand-mark, .brand-mark span,
+.search-button,
+.quick-intake-button,
+.intake-submit,
+.auth-form button,
+.batch-footer button:not(.batch-clear) {
+  color: var(--accent-tint);
+}
+
+/* `.type-pill.rent` her iki modda da bozuktu: koyu kahverengi metin mavi
+   zeminde (açık modda 1.81:1). Media bloğundan çıkarıldı. */
+.type-pill.rent { background-color: var(--system-blue); color: #fff; }
+
+/* Koyu modda kaçan mint/açık zeminler. */
+@media (prefers-color-scheme: dark) {
+  .dedupe-badge, .source-count, .merged-note, .source-retention,
+  .card-specs > i, .summary-check, .avatar-stack i, .group-tabs button span,
+  .detail-tabs button span, .results-title h2 span, .sticky-note,
+  .demo-note, .demo-spark, .batch-duplicate-badge, .batch-linked-listing,
+  .saved-search-row, .integration-note, .connection-strip, .connection-icon,
+  .feature-list span, .spec-cell, .finance-grid span, .side-tip,
+  .quick-card > span, .merged-note span, .source-group-row small,
+  .duplicate-review, .batch-message, .batch-instructions,
+  .selected-media-file, .intake-media-field > small, .auth-demo-note {
+    background-color: var(--fill-tertiary);
+    color: var(--label);
+    border-color: var(--separator);
+  }
+
+  /* Yüzey listesinde kaç kalan tek tek metinler. */
+  .detail-save, .media-indicator, .media-indicator span,
+  .detail-tabs button, .detail-tabs button.active,
+  .status-control, .sort-control, .status-scope-control {
+    color: var(--label);
+    border-color: var(--separator);
+  }
+  .media-indicator { background-color: var(--fill-primary); }
+
+  /* Uyarı / ölçüm etiketleri: sabit gri yerine ikincil etiket rengi. */
+  .source-retention small, .intake-media-field > small,
+  .batch-message-meta, .timeline-meta, .card-time {
+    color: var(--label-secondary);
+  }
+}
+
 /* Yükleme ve sayfalama geri bildirimi.
    [HIG: layout] "Provide appropriate feedback" — durum metni ve ilerleme
    rozeti; ayrıca ekran okuyucu için role="status" işaretli. */
@@ -904,3 +1116,266 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .load-more-row { display: flex; justify-content: center; padding: 18px 0 6px; }
 .load-more { min-height: var(--control-height-touch); padding: 0 20px; font-variant-numeric: tabular-nums; }
 .load-more:disabled { opacity: .55; cursor: progress; }
+
+/* Koyu görünümde sabit açık gradyanlar ve beyaz kenarlıklar yüzeyde kalmasın. */
+@media (prefers-color-scheme: dark) {
+  .connection-strip, .connection-state, .connection-icon, .demo-note, .demo-spark,
+  .integration-note, .sticky-note {
+    background-image: none;
+  }
+  .connection-strip { background-color: var(--secondary-system-background); border-color: var(--separator); }
+  .connection-copy strong { color: var(--label); }
+  .connection-copy span { color: var(--label-secondary); }
+  .connection-state { color: var(--label); border-color: var(--separator); }
+  .connection-icon { color: var(--accent); }
+  .avatar-stack i { border-color: var(--secondary-system-background); }
+  .avatar-stack i, .avatar-stack i + i { color: var(--label); background-color: var(--fill-tertiary); }
+}
+.avatar-stack i { flex: none; box-sizing: border-box; margin-left: -4px; }
+.avatar-stack i:first-child { margin-left: 0; }
+.avatar-stack i { width: 26px; height: 26px; font-size: 10px; line-height: 1; letter-spacing: 0; }
+.avatar-stack i svg { width: 12px; height: 12px; }
+
+/* Koyu görünümde kalan hover ve odak sızıntıları: sabit açık zemin ve koyu
+   yeşil metin rengi geri gelmesin. */
+@media (prefers-color-scheme: dark) {
+  .detail-actions > button:hover, .delete-confirm button:hover, .contact-button:hover,
+  .quick-intake-button:hover, .export-import-button:hover, .save-button:hover,
+  .extract-button:hover, .selected-media-file button:hover, .group-tabs button:hover,
+  .detail-tabs button:hover, .listing-edit-actions button:hover,
+  .duplicate-review-actions button:hover, .batch-pagination button:hover,
+  .batch-message-actions button:hover, .invite-mode button:hover, .batch-file:hover,
+  .batch-status-filters button:hover, .status-control select:hover,
+  .sort-control:hover, .status-scope-control:hover, .detail-save:hover,
+  .media-gallery-select:hover, .saved-search-row:hover, .plain-chevron:hover {
+    background-color: var(--fill-secondary);
+    border-color: var(--separator);
+    color: var(--label);
+  }
+  .saved-search-delete:hover, .selected-media-file button:hover {
+    background-color: var(--fill-secondary);
+    border-color: var(--separator);
+    color: var(--system-red);
+  }
+  .quick-intake-button:hover { border-color: var(--accent); }
+  .row-chevron:hover, .back-button:hover, .integration-note a:hover,
+  .active-context button:hover, .office-logout:hover, .help-link:hover,
+  .text-button:hover { color: var(--accent); }
+  .listing-card:hover { border-color: var(--fill-primary); }
+  .save-button:hover { color: var(--system-red); }
+  .group-tabs button.active, .detail-tabs button.active { background-color: var(--fill-secondary); color: var(--label); }
+  .intake-field input:focus, .intake-field select:focus, .intake-field textarea:focus,
+  .auth-form input:focus, .batch-search:focus-within, .search-control:focus-within {
+    box-shadow: 0 0 0 3px var(--fill-tertiary);
+  }
+}
+  /* Kaydet düğmesi: temel stildeki sabit beyaz zemin koyu temada beyaz kutu
+     olarak kalıyordu; kaydedilmiş durumuyla birlikte sistem yüzeyine bağlanıyor. */
+  .detail-save { background-color: var(--fill-tertiary); }
+  .detail-save.saved { background-color: var(--fill-tertiary); color: var(--system-green); }
+
+.whatsapp-connect { width: min(420px, 100%); border-radius: 14px; overflow: hidden; background: var(--secondary-system-background, #fff); color: var(--label, #1d1d1f); box-shadow: var(--shadow-2, 0 18px 50px #0003); }
+.whatsapp-connect > header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--separator, #0001); }
+.whatsapp-connect > header h2 { margin: 0; font-size: 15px; }
+.whatsapp-connect-body { display: grid; justify-items: center; gap: 14px; padding: 24px 22px 28px; text-align: center; }
+.whatsapp-connect-body img { border-radius: 10px; background: #fff; padding: 8px; box-sizing: content-box; }
+.whatsapp-connect-body p { margin: 0; max-width: 320px; font-size: 13px; line-height: 1.5; color: var(--label-secondary, #555); }
+.whatsapp-connect-icon { display: grid; place-items: center; width: 84px; height: 84px; border-radius: 50%; background: var(--fill-tertiary, #0001); color: var(--label-secondary, #555); }
+.whatsapp-connect-body.status-ready .whatsapp-connect-icon { color: var(--system-green, #248a3d); }
+.whatsapp-connect-body .whatsapp-account { color: var(--label); }
+.whatsapp-disconnect, .whatsapp-confirm button { padding: 8px 14px; border: 1px solid var(--separator, #0002); border-radius: 8px; background: var(--fill-tertiary, #0001); color: var(--label, #111); font-size: 12px; cursor: pointer; }
+.whatsapp-disconnect:hover, .whatsapp-confirm button:hover { background: var(--fill-secondary, #0002); }
+.whatsapp-confirm { display: grid; gap: 10px; font-size: 12px; line-height: 1.5; color: var(--label-secondary, #555); }
+.whatsapp-confirm > div { display: flex; gap: 8px; justify-content: center; }
+.whatsapp-confirm button.danger { color: var(--system-red, #d70015); }
+.whatsapp-connect-body .whatsapp-error { color: var(--system-red, #d70015); }
+.whatsapp-key-panel { width: 100%; display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--separator); text-align: left; }
+.whatsapp-key-issued { display: grid; gap: 8px; }
+.whatsapp-key-issued label { display: grid; gap: 4px; font-weight: 600; }
+.whatsapp-key-issued input { width: 100%; min-width: 0; padding: 9px; color: var(--label); background: var(--system-background); border: 1px solid var(--separator); border-radius: 8px; }
+.whatsapp-key-issued .secondary-button { justify-self: start; }
+.whatsapp-key-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.settings-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--separator);
+  border-radius: 14px;
+  background: var(--secondary-system-background);
+}
+.settings-card h2 { margin: 0; font-size: 16px; }
+.settings-card p { margin: 8px 0 14px; color: var(--label-secondary); overflow-wrap: anywhere; }
+.brand-mark.brand-emblem {
+  flex: none;
+  background: transparent;
+  box-shadow: 0 2px 6px #09221b30;
+  object-fit: contain;
+}
+.card-cover-photo, .card-cover-brand { position: absolute; inset: 0; width: 100%; height: 100%; }
+.card-cover-photo { object-fit: cover; }
+.card-cover-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background:
+    radial-gradient(ellipse at 50% 40%, #36715a60, transparent 70%),
+    repeating-linear-gradient(135deg, #d2f0dd0c 0 1px, transparent 1px 20px),
+    linear-gradient(125deg, #102c25, #1d493c 55%, #132f27);
+  color: #f2faf5;
+  pointer-events: none;
+}
+.card-cover-brand strong { color: inherit; font-size: clamp(17px, 2vw, 22px); font-weight: 750; letter-spacing: -.035em; }
+.card-cover-brand strong span { color: #acd9c3; }
+.brand-copy strong { white-space: nowrap; }
+.brand-copy strong span { margin-left: 0; }
+.topbar .profile-button { display: grid; min-width: 44px; min-height: 44px; place-items: center; }
+.profile-button[aria-current='page'] span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-card .profile-logout { color: var(--system-red, #c92935); }
+.batch-controls > .secondary-button { grid-column: 1 / -1; justify-self: start; }
+.team-office-menu { flex-shrink: 0; }
+.team-office-menu .office-switch > strong { font-size: 12px; }
+@media (max-width: 650px) {
+  .topbar .brand { gap: 8px; }
+  .topbar .brand-copy { display: flex; }
+  .page-heading-row:has(.team-office-menu) { flex-wrap: wrap; }
+  .team-office-menu .office-dropdown { right: auto; left: 0; }
+}
+
+/* Formlar, durum etiketleri ve araç çubukları yüzey renkleriyle birlikte tanımlanır. */
+.app-shell, .auth-page, .auth-loading { color: var(--label); }
+.auth-page {
+  display: grid;
+  grid-template-columns: minmax(0, 420px);
+  place-content: safe center;
+  min-height: 100dvh;
+}
+.auth-card { width: 100%; min-width: 0; }
+.auth-loading { background: var(--system-grouped-background); color: var(--label-secondary); }
+.auth-brand strong span, .brand-copy strong span { color: var(--accent); }
+.app-shell :is(input, textarea)::placeholder, .auth-form input::placeholder { color: var(--placeholder); opacity: 1; }
+.app-shell input[type='file'] { display: block; max-width: 100%; }
+.app-shell ::file-selector-button { color: var(--label); background: var(--tertiary-system-background); border: 1px solid var(--separator); border-radius: 5px; margin-inline-end: 6px; }
+.team-form label, .team-group-form label, .batch-controls > label:not(.batch-file),
+.filter-label, .check-filter, .description, .card-specs span, .batch-instructions small,
+.team-heading p, .team-modal > p, .groups-live, .merged-note span, .status-control,
+.side-tip, .feature-list span, .dedupe-badge, .group-tabs button, .eyebrow,
+.results-title h2 > span, .detail-tabs button > span, .suggestion-row button, .intake-heading small,
+.card-sources span, .detail-tabs button, .intake-footer span, .field-hint {
+  color: var(--label-secondary);
+}
+.batch-instructions strong, .intake-heading strong, .duplicate-review strong, .source-retention strong,
+.batch-message-meta strong, .team-panel-heading > span, .invite-mode button {
+  color: var(--label);
+}
+.team-panel-heading > span, .invite-mode, .invite-link button, .groups-live,
+.team-group-form input, .intake-media-field > .intake-field input[type='file'] {
+  background: var(--fill-tertiary);
+}
+.invite-mode button.active, .invite-link button { color: var(--accent); }
+.invite-mode button.active { background: var(--system-background); }
+.team-form button, .team-group-form button, .listing-edit-actions button[type='submit'],
+.search-button, .search-button:hover {
+  color: var(--accent-tint);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.detail-actions button.danger, .delete-confirm button.danger,
+.delete-confirm button.danger:hover {
+  color: var(--on-danger);
+  background: var(--system-red);
+}
+.settings-card .profile-logout { color: var(--system-red); background: var(--system-background); border-color: var(--separator); }
+.status-pill { color: var(--label); background: var(--fill-tertiary); }
+.status-pill.status-active { color: var(--accent); background: var(--accent-soft); }
+.save-button, .app-shell .save-button:hover { background: #17211d; color: #fff; }
+.app-shell .save-button.saved { color: #ff8d85; }
+.type-pill, .type-pill.rent, .media-indicator, .hero-caption > span, .hero-play small {
+  color: #fff;
+  background: #182621;
+}
+.type-pill.rent { background: #1559a2; }
+.media-indicator > span { background: #a6d4b4; }
+.hero-caption, .media-indicator { pointer-events: none; }
+.detail-hero:has(.detail-video) .hero-caption { display: none; }
+.description, .detail-content h2, .card-body h3, .page-heading-row h1, .active-context span,
+.team-person, .pending-row, .team-group-list > span, .batch-message p, .group-name,
+.timeline-main, .source-group-row, .whatsapp-connect-body p {
+  overflow-wrap: anywhere;
+}
+.intake-field, .team-form label, .team-group-form label, .team-main, .team-side,
+.group-name, .timeline-main, .page-heading-row > div, .results-title, .saved-search-apply,
+.intake-heading > div, .detail-side, .detail-tabs button { min-width: 0; }
+.group-search input, .batch-search input, .save-search-form input, .auth-form input { min-width: 0; }
+.team-modal, .whatsapp-connect { max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior-y: contain; }
+.detail-modal, .batch-content, .intake-modal { overscroll-behavior-y: contain; }
+.whatsapp-connect-body { grid-template-columns: minmax(0, 1fr); }
+.whatsapp-connect-body img { box-sizing: border-box; max-width: 100%; height: auto; }
+.whatsapp-connect > header { position: sticky; top: 0; z-index: 1; background: var(--secondary-system-background); }
+.whatsapp-connect > header .close-button { flex-shrink: 0; }
+.whatsapp-confirm > div { flex-wrap: wrap; }
+
+@media (prefers-color-scheme: dark) {
+  :root { --placeholder: #a6abb2; }
+  .auth-page { background: var(--system-grouped-background); }
+  .status-control, .status-scope-control, .sort-control, .mobile-filter { background-color: var(--secondary-system-background); }
+  .mobile-filter.active, .group-tabs button.active, .duplicate-review-actions button.selected,
+  .batch-status-filters button.active { background: var(--accent-soft); color: var(--accent); }
+  .duplicate-review-actions button.selected.separate { color: var(--system-orange); background: var(--fill-secondary); }
+  .auth-form input:-webkit-autofill, .app-shell input:-webkit-autofill { -webkit-text-fill-color: var(--label); box-shadow: 0 0 0 1000px var(--secondary-system-background) inset; }
+}
+
+@media (max-width: 1100px) {
+  .team-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .team-form > button { grid-column: 1 / -1; justify-self: start; }
+}
+
+@media (max-width: 900px) {
+  .detail-layout { grid-template-columns: minmax(0, 1fr); }
+  .detail-side { grid-template-columns: minmax(0, 1fr); }
+  .source-card { grid-row: auto; }
+  .toolbar-actions { min-width: 0; flex-wrap: wrap; }
+  .toast { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 24px); overflow-wrap: anywhere; }
+}
+
+@media (max-width: 650px) {
+  .app-body, .topbar-inner { padding-inline: 12px; }
+  .topbar-actions { gap: 4px; }
+  .topbar .quick-intake-button, .topbar .export-import-button { min-height: var(--control-height-touch); }
+  .search-control { min-height: 50px; height: auto; }
+  .search-control input, .mobile-filter-panel :is(input, select), .team-group-form input,
+  .save-search-form input, .batch-controls select { font-size: 16px; }
+  .search-button { min-height: 44px; }
+  .suggestion-row, .saved-search-actions, .detail-topbar > div, .detail-actions,
+  .footer, .bottom-summary, .batch-footer, .batch-pagination { flex-wrap: wrap; }
+  .detail-topbar { height: auto; min-height: 48px; gap: 6px; padding: 4px 10px; }
+  .detail-topbar > div { justify-content: flex-end; gap: 4px; }
+  .detail-topbar .listing-id { display: none; }
+  .detail-topbar .close-button, .detail-topbar .detail-save, .detail-topbar .back-button { min-height: 44px; }
+  .detail-topbar .close-button { min-width: 44px; }
+  .detail-modal, .intake-modal, .batch-modal { max-height: calc(100dvh - env(safe-area-inset-top, 0px)); }
+  .detail-modal, .intake-modal, .batch-content { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .group-name strong, .team-person strong { font-size: var(--text-callout); }
+  .group-activity { display: none; }
+  .groups-toolbar, .groups-toolbar .group-tabs { flex-wrap: wrap; }
+  .groups-summary { flex-wrap: wrap; gap: 8px; }
+  .team-form { grid-template-columns: minmax(0, 1fr); }
+  .team-form > button { justify-self: stretch; }
+  .team-modal, .auth-card { padding: 18px; }
+  .intake-backdrop:has(.whatsapp-connect) { padding: 12px; align-items: center; }
+  .whatsapp-connect > header .close-button { min-width: 44px; min-height: 44px; }
+}
+
+@media (max-width: 390px) {
+  .mobile-filter-panel, .intake-fields-grid { grid-template-columns: minmax(0, 1fr); }
+  .intake-description { grid-column: auto; }
+  .mobile-filter-panel :is(input, select) { min-height: 44px; }
+  .status-scope-control > select, .sort-control > select { min-width: 0; }
+  .team-office-menu, .team-office-menu .office-dropdown { max-width: 100%; }
+  .detail-topbar .back-button { padding-inline: 3px; }
+}

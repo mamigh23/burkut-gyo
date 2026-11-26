@@ -1,22 +1,27 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { isIP } from 'node:net'
 import { resolve } from 'node:path'
-import { openDatabase } from './store.mjs'
-import { seedFixtures } from './seed.mjs'
+import { ensureDefaultWorkspace, openDatabase } from './store.mjs'
+import { hashPassword } from './password.mjs'
+import { configurePlatformAdmin, createPlatform, fullWorkspaceMessage, seatsFull, withWriteLock, workspaceMembers, workspaceSeatUsage } from './platform.mjs'
+import { subscriptionEnded, subscriptionExpired } from './subscription.mjs'
+import { createIngest } from './ingest.mjs'
+import { createWhatsAppBridges } from './whatsapp.mjs'
 import { filterListings, paginate, validateSavedSearchCriteria } from '../shared/search.mjs'
 
 const { db, mediaDirectory } = openDatabase()
+let platformAdminEmail = null
+const managePlatform = createPlatform(db, () => platformAdminEmail)
 
 export function closeDatabase() {
   try { db.close() } catch { /* Closing twice is harmless. */ }
 }
 
-const workspaces = [['istanbul', 'Bürküt GYO · İstanbul', 'İstanbul'], ['anadolu', 'Marmara Portföy', 'İstanbul Anadolu'], ['ankara', 'Ankara Merkez Emlak', 'Ankara']]
-const seedWorkspace = db.prepare('INSERT OR IGNORE INTO workspaces (id, display_name, region) VALUES (?, ?, ?)')
-for (const workspace of workspaces) seedWorkspace.run(...workspace)
-// Demo ilanları ilk kurulumda veritabanına yazılır; sunucu onları da
-// sıradan kayıt gibi döndürür, böylece düzenleme ve silme fixture'a takılmaz.
-seedFixtures(db)
+const legacyWorkspaceId = process.env.WORKSPACE_ID || 'istanbul'
+ensureDefaultWorkspace(db)
+const ingest = createIngest(db, mediaDirectory)
+const bridges = createWhatsAppBridges(db, { legacyWorkspaceId, legacyToken: () => process.env.INGEST_TOKEN })
 
 function send(res, status, data) {
   res.statusCode = status
@@ -25,12 +30,12 @@ function send(res, status, data) {
   res.end(JSON.stringify(data))
 }
 
-async function readJson(req) {
+async function readJson(req, limit = 1024 * 1024) {
   const chunks = []
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > 1024 * 1024) throw new Error('İstek boyutu 1 MB sınırını aşıyor.')
+    if (size > limit) throw new Error(`İstek boyutu ${Math.round(limit / 1024 / 1024)} MB sınırını aşıyor.`)
     chunks.push(chunk)
   }
   if (!chunks.length) throw new Error('İstek gövdesi gerekli.')
@@ -48,12 +53,28 @@ async function readBinary(req, maxBytes) {
   return Buffer.concat(chunks)
 }
 
-function sendBinary(res, status, mimeType, bytes) {
-  res.statusCode = status
+function sendBinary(res, mimeType, bytes, range) {
+  res.statusCode = 200
   res.setHeader('Content-Type', mimeType)
-  res.setHeader('Content-Length', bytes.length)
   res.setHeader('Cache-Control', 'private, no-store')
   res.setHeader('X-Content-Type-Options', 'nosniff')
+  if (mimeType.startsWith('video/')) {
+    res.setHeader('Accept-Ranges', 'bytes')
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/u.exec(range)
+      const start = match?.[1] ? Number(match[1]) : Math.max(0, bytes.length - Number(match?.[2]))
+      const end = match?.[1] && match[2] ? Math.min(bytes.length - 1, Number(match[2])) : bytes.length - 1
+      if (!match || !Number.isSafeInteger(start) || start > end) {
+        res.statusCode = 416
+        res.setHeader('Content-Range', `bytes */${bytes.length}`)
+        return res.end()
+      }
+      res.statusCode = 206
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${bytes.length}`)
+      bytes = bytes.subarray(start, end + 1)
+    }
+  }
+  res.setHeader('Content-Length', bytes.length)
   res.end(bytes)
 }
 
@@ -113,6 +134,7 @@ function applyListingEdit(existing, patch) {
       const value = Number(patch[field])
       if (!Number.isFinite(value) || value <= 0) throw new Error(`${field} geçerli bir sayı olmalı.`)
       next[field] = value
+      if (field === 'price' && value !== existing.price) next.priceSourceTime = Math.floor(Date.now() / 1000)
     } else if (field === 'features') {
       if (!Array.isArray(patch.features)) throw new Error('Özellikler liste olmalı.')
       next.features = patch.features.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()).slice(0, 30)
@@ -170,11 +192,19 @@ function snapshotListing(listing) {
 
 const findUserByEmail = db.prepare('SELECT id, email, display_name, password_hash FROM users WHERE email = ?')
 const findUserById = db.prepare('SELECT id, email, display_name FROM users WHERE id = ?')
-const listMemberships = db.prepare(`SELECT w.id, w.display_name, w.region, w.groups_json, m.role FROM memberships m
+const listMemberships = db.prepare(`SELECT w.id, w.display_name, w.region, w.groups_json, w.subscription_end_date AS subscriptionEndDate, m.role FROM memberships m
   JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? ORDER BY w.id`)
-const findMembership = db.prepare('SELECT role FROM memberships WHERE workspace_id = ? AND user_id = ?')
+const findMembership = db.prepare(`SELECT m.role, w.subscription_end_date AS subscriptionEndDate FROM memberships m
+  JOIN workspaces w ON w.id = m.workspace_id WHERE m.workspace_id = ? AND m.user_id = ?`)
+const findWorkspaceSubscription = db.prepare('SELECT subscription_end_date AS subscriptionEndDate FROM workspaces WHERE id = ?')
 const findSession = db.prepare('SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?')
-const saveSession = db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+const replaceSession = db.prepare(`
+  INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)
+  ON CONFLICT(user_id) DO UPDATE SET
+    token_hash = excluded.token_hash,
+    expires_at = excluded.expires_at,
+    created_at = excluded.created_at
+`)
 const deleteSession = db.prepare('DELETE FROM sessions WHERE token_hash = ?')
 const listListings = db.prepare("SELECT payload, status FROM listings WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC, id DESC")
 // Eşleştirme ofisteki tüm canlı ilanlara bakar; demo tohumu ile kullanıcı
@@ -200,7 +230,7 @@ const findSavedSearch = db.prepare('SELECT id, user_id AS userId FROM saved_sear
 const insertSavedSearch = db.prepare('INSERT INTO saved_searches (id, workspace_id, user_id, name, criteria_json) VALUES (?, ?, ?, ?, ?)')
 const deleteSavedSearch = db.prepare('DELETE FROM saved_searches WHERE workspace_id = ? AND id = ?')
 const findMedia = db.prepare('SELECT storage_name AS storageName, mime_type AS mimeType FROM listing_media WHERE workspace_id = ? AND id = ?')
-const getInvitation = db.prepare(`SELECT i.id, i.workspace_id, i.email, i.role, i.expires_at, i.accepted_at, w.display_name
+const getInvitation = db.prepare(`SELECT i.id, i.workspace_id, i.email, i.role, i.expires_at, i.accepted_at, w.display_name, w.subscription_end_date AS subscriptionEndDate
   FROM invitations i JOIN workspaces w ON w.id = i.workspace_id WHERE i.token_hash = ?`)
 
 function getCookie(req, name) {
@@ -213,25 +243,26 @@ function tokenHash(token) {
   return createHash('sha256').update(token).digest('hex')
 }
 
-function hashPassword(password) {
-  const salt = randomBytes(16).toString('base64url')
-  const hash = scryptSync(password, salt, 64).toString('base64url')
-  return `${salt}:${hash}`
-}
-
 function sessionFor(req) {
   const token = getCookie(req, 'burkut_session')
   if (!token) return null
   const session = findSession.get(tokenHash(token), Date.now())
   if (!session) return null
   const user = findUserById.get(session.user_id)
-  if (!user) return null
+  if (!user || (cookieSecure && user.email === 'demo@burkut.test')) return null
   return { user, memberships: listMemberships.all(user.id) }
 }
 
 function setSessionCookie(res, token, maxAge, secure) {
   const value = token ? `burkut_session=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}` : `burkut_session=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`
   res.setHeader('Set-Cookie', value)
+}
+
+function issueSession(res, userId) {
+  const token = randomBytes(32).toString('base64url')
+  const maxAge = 7 * 24 * 60 * 60
+  replaceSession.run(tokenHash(token), userId, Date.now() + maxAge * 1000)
+  setSessionCookie(res, token, maxAge, cookieSecure)
 }
 
 function isSameOrigin(req) {
@@ -243,8 +274,11 @@ function isSameOrigin(req) {
 function userPayload(session) {
   if (!session) return { user: null }
   return {
-    user: { id: session.user.id, email: session.user.email, name: session.user.display_name },
-    workspaces: session.memberships.map(({ groups_json, ...workspace }) => ({ ...workspace, groups: JSON.parse(groups_json) })),
+    user: { id: session.user.id, email: session.user.email, name: session.user.display_name, platformAdmin: session.user.email === platformAdminEmail },
+    workspaces: session.memberships.map(({ groups_json, ...workspace }) => {
+      const expired = subscriptionExpired(workspace.subscriptionEndDate)
+      return { ...workspace, subscriptionExpired: expired, groups: expired ? [] : JSON.parse(groups_json) }
+    }),
   }
 }
 
@@ -262,11 +296,12 @@ function seedDemoAccount() {
     user = findUserByEmail.get(email)
   }
   const addMembership = db.prepare('INSERT OR IGNORE INTO memberships (workspace_id, user_id, role) VALUES (?, ?, ?)')
-  for (const [workspaceId] of workspaces) addMembership.run(workspaceId, user.id, 'owner')
+  addMembership.run('istanbul', user.id, 'owner')
 }
 
 export function createApiHandler() {
   seedDemoAccount()
+  platformAdminEmail = configurePlatformAdmin(db)
   return async function handleApi(req, res, next) {
         try {
           const url = new URL(req.url ?? '/', 'http://localhost')
@@ -274,64 +309,59 @@ export function createApiHandler() {
 
           if (req.method === 'GET' && path === '/session') return send(res, 200, userPayload(sessionFor(req)))
 
+          if (path.startsWith('/platform/') || (path === '/workspaces' && req.method === 'POST')) {
+            const session = sessionFor(req)
+            if (!session) return send(res, 401, { error: 'Önce giriş yapın.' })
+            if (session.user.email !== platformAdminEmail) return send(res, 403, { error: 'Platform yönetimine erişim yetkiniz yok.' })
+            if (req.method !== 'GET' && !isSameOrigin(req)) return send(res, 403, { error: 'İstek kaynağı doğrulanamadı.' })
+            const body = ['POST', 'PATCH'].includes(req.method) ? await readJson(req) : undefined
+            const result = managePlatform(req.method, path === '/workspaces' ? '/platform/companies' : path, body)
+            return send(res, result.status, result.data)
+          }
+
           if (req.method === 'GET' && path.startsWith('/invitations/')) {
             const token = path.slice('/invitations/'.length)
             if (!/^[A-Za-z0-9_-]{30,100}$/u.test(token)) return send(res, 404, { error: 'Davet bağlantısı geçersiz.' })
             const invitation = getInvitation.get(tokenHash(token))
             if (!invitation || invitation.accepted_at || invitation.expires_at <= Date.now()) return send(res, 404, { error: 'Davet bağlantısının süresi dolmuş veya daha önce kullanılmış.' })
+            if (subscriptionExpired(invitation.subscriptionEndDate)) return send(res, 403, subscriptionEnded)
             return send(res, 200, { email: invitation.email, role: invitation.role, workspace: invitation.display_name, expiresAt: invitation.expires_at })
           }
 
-          if (req.method === 'POST' && (path === '/workspaces' || path === '/auth/accept-invitation')) {
+          if (req.method === 'POST' && path === '/auth/accept-invitation') {
             if (!isSameOrigin(req)) return send(res, 403, { error: 'İstek kaynağı doğrulanamadı.' })
             const body = await readJson(req)
             const session = sessionFor(req)
-            if (path === '/workspaces') {
-              if (!session) return send(res, 401, { error: 'Çalışma alanı oluşturmak için giriş yapın.' })
-              if (!session.memberships.some((membership) => ['owner', 'admin'].includes(membership.role))) return send(res, 403, { error: 'Çalışma alanı oluşturma yetkiniz yok.' })
-              const name = typeof body.name === 'string' ? body.name.trim() : ''
-              const region = typeof body.region === 'string' ? body.region.trim() : ''
-              const firstGroup = typeof body.firstGroup === 'string' ? body.firstGroup.trim().slice(0, 100) : ''
-              if (name.length < 2 || name.length > 80 || region.length < 2 || region.length > 80) return send(res, 400, { error: 'Ofis adı ve şehir gerekli.' })
-              const id = `${name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'ofis'}-${randomBytes(4).toString('hex')}`
-              db.prepare('INSERT INTO workspaces (id, display_name, region, groups_json) VALUES (?, ?, ?, ?)').run(id, name, region, JSON.stringify(firstGroup ? [firstGroup] : []))
-              db.prepare('INSERT INTO memberships (workspace_id, user_id, role) VALUES (?, ?, ?)').run(id, session.user.id, 'owner')
-              return send(res, 201, { ...userPayload(sessionFor(req)), createdWorkspaceId: id })
-            }
-
-            const token = typeof body.token === 'string' ? body.token : ''
+            const token = typeof body?.token === 'string' ? body.token : ''
             if (!/^[A-Za-z0-9_-]{30,100}$/u.test(token)) return send(res, 404, { error: 'Davet bağlantısı geçersiz.' })
-            const invitation = getInvitation.get(tokenHash(token))
-            if (!invitation || invitation.accepted_at || invitation.expires_at <= Date.now()) return send(res, 404, { error: 'Davet bağlantısının süresi dolmuş veya daha önce kullanılmış.' })
-            let user = session?.user
-            if (user) {
-              if (user.email.toLowerCase() !== invitation.email.toLowerCase()) return send(res, 403, { error: `Bu davet ${invitation.email} adresine gönderildi. O hesapla giriş yapın.` })
-            } else {
+            const result = withWriteLock(db, () => {
+              const invitation = getInvitation.get(tokenHash(token))
+              const now = Date.now()
+              if (!invitation || invitation.accepted_at || invitation.expires_at <= now) return { status: 404, error: 'Davet bağlantısının süresi dolmuş veya daha önce kullanılmış.' }
+              if (subscriptionExpired(invitation.subscriptionEndDate)) return { status: 403, ...subscriptionEnded }
               const email = invitation.email.toLowerCase()
-              if (findUserByEmail.get(email)) return send(res, 409, { error: 'Bu e-posta için hesap var. Önce giriş yapın, ardından davet bağlantısını yeniden açın.' })
-              const name = typeof body.name === 'string' ? body.name.trim() : ''
-              const password = typeof body.password === 'string' ? body.password : ''
-              if (name.length < 2 || name.length > 80 || password.length < 12 || password.length > 256) return send(res, 400, { error: 'Ad 2 karakterden, parola 12 karakterden uzun olmalı.' })
-              const userId = randomBytes(12).toString('hex')
-              db.prepare('INSERT INTO users (id, email, display_name, password_hash) VALUES (?, ?, ?, ?)').run(userId, email, name, hashPassword(password))
-              user = findUserById.get(userId)
-            }
-            db.exec('BEGIN IMMEDIATE')
-            try {
+              let user = session?.user
+              if (user && user.email !== email) return { status: 403, error: `Bu davet ${invitation.email} adresine gönderildi. O hesapla giriş yapın.` }
+              if (!user && (email === platformAdminEmail || email === 'demo@burkut.test' || findUserByEmail.get(email))) {
+                return { status: 409, error: 'Bu e-posta ile yeni hesap oluşturulamaz. Bir hesabınız varsa giriş yapıp daveti yeniden açın.' }
+              }
+              const alreadyMember = user && findMembership.get(invitation.workspace_id, user.id)
+              if (!alreadyMember && seatsFull(workspaceSeatUsage(db, invitation.workspace_id))) return { status: 409, error: fullWorkspaceMessage }
+              if (!user) {
+                const name = typeof body.name === 'string' ? body.name.trim() : ''
+                const password = typeof body.password === 'string' ? body.password : ''
+                if (name.length < 2 || name.length > 80 || password.length < 12 || password.length > 256) return { status: 400, error: 'Geçerli bir ad ve en az 12 karakterli parola girin.' }
+                const userId = randomBytes(12).toString('hex')
+                db.prepare('INSERT INTO users (id, email, display_name, password_hash) VALUES (?, ?, ?, ?)').run(userId, email, name, hashPassword(password))
+                user = findUserById.get(userId)
+              }
               db.prepare('INSERT OR IGNORE INTO memberships (workspace_id, user_id, role) VALUES (?, ?, ?)').run(invitation.workspace_id, user.id, invitation.role)
-              const accepted = db.prepare('UPDATE invitations SET accepted_at = ? WHERE id = ? AND accepted_at IS NULL AND expires_at > ?').run(Date.now(), invitation.id, Date.now())
-              if (accepted.changes !== 1) throw new Error('Davet bağlantısı artık kullanılamıyor.')
-              db.exec('COMMIT')
-            } catch (error) {
-              db.exec('ROLLBACK')
-              throw error
-            }
-            if (!session) {
-              const sessionToken = randomBytes(32).toString('base64url')
-              saveSession.run(tokenHash(sessionToken), user.id, Date.now() + 7 * 24 * 60 * 60 * 1000)
-              setSessionCookie(res, sessionToken, 7 * 24 * 60 * 60, cookieSecure)
-            }
-            return send(res, 200, userPayload({ user, memberships: listMemberships.all(user.id) }))
+              db.prepare('UPDATE invitations SET accepted_at = ? WHERE id = ?').run(now, invitation.id)
+              return { user }
+            })
+            if (result.error) return send(res, result.status, { error: result.error, code: result.code })
+            if (!session) issueSession(res, result.user.id)
+            return send(res, 200, userPayload({ user: result.user, memberships: listMemberships.all(result.user.id) }))
           }
 
           if (req.method === 'POST' && (path === '/auth/login' || path === '/auth/logout')) {
@@ -343,7 +373,10 @@ export function createApiHandler() {
               return send(res, 200, { user: null })
             }
 
-            const address = req.socket.remoteAddress ?? 'unknown'
+            const peer = req.socket.remoteAddress ?? 'unknown'
+            const forwarded = req.headers['x-burkut-client-ip']
+            const isLocalProxy = process.env.TRUST_LOCAL_PROXY === '1' && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer)
+            const address = isLocalProxy && typeof forwarded === 'string' && isIP(forwarded) ? forwarded : peer
             const attempt = loginAttempts.get(address)
             if (attempt && attempt.count >= 10 && Date.now() - attempt.since < 15 * 60 * 1000) return send(res, 429, { error: 'Çok fazla giriş denemesi. Bir süre sonra yeniden deneyin.' })
             const body = await readJson(req)
@@ -351,7 +384,7 @@ export function createApiHandler() {
             const password = typeof body.password === 'string' ? body.password : ''
             const user = findUserByEmail.get(email)
             let valid = false
-            if (user && password.length <= 256) {
+            if (user && !(cookieSecure && email === 'demo@burkut.test') && password.length <= 256) {
               const [salt, expected] = user.password_hash.split(':')
               const actual = scryptSync(password, salt, 64)
               const expectedBytes = Buffer.from(expected, 'base64url')
@@ -363,10 +396,64 @@ export function createApiHandler() {
               return send(res, 401, { error: 'E-posta veya parola hatalı.' })
             }
             loginAttempts.delete(address)
-            const token = randomBytes(32).toString('base64url')
-            saveSession.run(tokenHash(token), user.id, Date.now() + 7 * 24 * 60 * 60 * 1000)
-            setSessionCookie(res, token, 7 * 24 * 60 * 60, cookieSecure)
+            issueSession(res, user.id)
             return send(res, 200, userPayload({ user, memberships: listMemberships.all(user.id) }))
+          }
+
+          const authorization = req.headers.authorization
+          const instance = req.headers['x-burkut-bridge-id']
+          if (req.method === 'POST' && (path === '/whatsapp/status' || path === '/whatsapp/check')) {
+            const workspaceId = url.searchParams.get('workspaceId') ?? legacyWorkspaceId
+            const auth = bridges.authenticate(workspaceId, authorization)
+            if (!auth) return send(res, 401, { error: 'Firma bağlantı anahtarı geçersiz.' })
+            const workspace = findWorkspaceSubscription.get(workspaceId)
+            if (!workspace) return send(res, 404, { error: 'Çalışma alanı bulunamadı.' })
+            if (subscriptionExpired(workspace.subscriptionEndDate)) return send(res, 403, subscriptionEnded)
+            if (path === '/whatsapp/check') return send(res, 200, { ok: true })
+            const result = bridges.report(workspaceId, authorization, instance, await readJson(req, 256 * 1024))
+            return send(res, result.status, result.data)
+          }
+
+          const bridgeAction = /^\/whatsapp\/(status|rescan|disconnect|key)$/u.exec(path)?.[1]
+          if (bridgeAction) {
+            const current = sessionFor(req)
+            if (!current) return send(res, 401, { error: 'Devam etmek için giriş yapın.' })
+            const workspaceId = url.searchParams.get('workspaceId')
+            const membership = workspaceId && findMembership.get(workspaceId, current.user.id)
+            if (!membership) return send(res, 403, { error: 'Bu çalışma alanına erişim izniniz yok.' })
+            if (subscriptionExpired(membership.subscriptionEndDate)) return send(res, 403, subscriptionEnded)
+            const canManage = ['owner', 'admin'].includes(membership.role)
+            if (bridgeAction === 'status' && req.method === 'GET') return send(res, 200, bridges.view(workspaceId, canManage))
+            if (!canManage || !isSameOrigin(req)) return send(res, 403, { error: 'WhatsApp bağlantısını firma yöneticisi yönetebilir.' })
+            if (bridgeAction === 'key' && ['POST', 'DELETE'].includes(req.method)) {
+              const result = bridges.changeKey(workspaceId, req.method === 'POST')
+              return send(res, result.token ? 201 : 200, result)
+            }
+            if (req.method === 'POST' && ['rescan', 'disconnect'].includes(bridgeAction)) {
+              const result = bridges.command(workspaceId, bridgeAction === 'disconnect' ? 'logout' : 'rescan')
+              return send(res, result.status, result.data)
+            }
+            return send(res, 405, { error: 'Bu yöntem desteklenmiyor.' })
+          }
+
+          const ingestPath = path.match(/^\/ingest\/([a-z0-9-]+)\/?$/u)
+          if (ingestPath && req.method === 'POST') {
+            const [, workspaceId] = ingestPath
+            let auth = bridges.authenticate(workspaceId, authorization)
+            if (!auth) return send(res, 401, { error: 'Firma bağlantı anahtarı geçersiz.' })
+            const workspace = findWorkspaceSubscription.get(workspaceId)
+            if (!workspace) return send(res, 404, { error: 'Çalışma alanı bulunamadı.' })
+            if (subscriptionExpired(workspace.subscriptionEndDate)) return send(res, 403, subscriptionEnded)
+            if (!bridges.canIngest(auth, instance)) return send(res, 403, { error: 'Bu köprü firmanın aktif bağlantısı değil.' })
+            const body = await readJson(req, 60 * 1024 * 1024)
+            auth = bridges.authenticate(workspaceId, authorization)
+            if (!auth) return send(res, 401, { error: 'Firma bağlantı anahtarı geçersiz.' })
+            if (!bridges.canIngest(auth, instance)) return send(res, 403, { error: 'Bu köprü firmanın aktif bağlantısı değil.' })
+            const currentWorkspace = findWorkspaceSubscription.get(workspaceId)
+            if (!currentWorkspace || subscriptionExpired(currentWorkspace.subscriptionEndDate)) return send(res, 403, subscriptionEnded)
+            const result = ingest(workspaceId, body)
+            bridges.recordIngest(workspaceId, result)
+            return send(res, 200, result)
           }
 
           const match = path.match(/^\/workspaces\/([a-z0-9-]+)(?:\/(listings|shares|members|invitations|groups|media|saved|searches)(?:\/([A-Za-z0-9_-]+))?)?\/?$/u)
@@ -376,6 +463,7 @@ export function createApiHandler() {
           if (!session) return send(res, 401, { error: 'Devam etmek için giriş yapın.' })
           const membership = findMembership.get(workspaceId, session.user.id)
           if (!membership) return send(res, 403, { error: 'Bu çalışma alanına erişim izniniz yok.' })
+          if (subscriptionExpired(membership.subscriptionEndDate)) return send(res, 403, subscriptionEnded)
           const canEdit = ['owner', 'admin', 'member'].includes(membership.role)
 
           // Tek ilan: GET / PUT (alan düzenleme) / PATCH (durum) / DELETE (arşivle)
@@ -451,7 +539,7 @@ export function createApiHandler() {
             let bytes
             try { bytes = readFileSync(resolve(mediaDirectory, workspaceId, media.storageName)) }
             catch { return send(res, 404, { error: 'Medya dosyası bulunamadı.' }) }
-            return sendBinary(res, 200, media.mimeType, bytes)
+            return sendBinary(res, media.mimeType, bytes, req.headers.range)
           }
 
           if (resource === 'media' && req.method === 'POST' && !mediaId) {
@@ -550,13 +638,11 @@ export function createApiHandler() {
             }
             // Sınırsız istek (filtresiz) tüm portföyü verir; ekranlar arası
             // paylaşılan yardımcı veriler (grup sayıları, eşleştirme) için de kullanılır.
-            return send(res, 200, { listings, events, total: paged.total, nextCursor: paged.nextCursor })
+            return send(res, 200, { listings, events, groups: JSON.parse(db.prepare('SELECT groups_json FROM workspaces WHERE id = ?').get(workspaceId).groups_json), total: paged.total, nextCursor: paged.nextCursor })
           }
 
           if (req.method === 'GET' && resource === 'members') {
-            const members = db.prepare(`SELECT u.id, u.email, u.display_name AS name, m.role FROM memberships m
-              JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, u.display_name`).all(workspaceId)
-            return send(res, 200, { members })
+            return send(res, 200, { members: workspaceMembers(db, workspaceId), ...workspaceSeatUsage(db, workspaceId) })
           }
 
           // Kaydedilen ilanlar: her kullanıcının kendi seçimi (cihazdan bağımsız).
@@ -631,6 +717,7 @@ export function createApiHandler() {
               const role = body.role === 'admin' ? 'admin' : 'member'
               if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email) || email.length > 254) return send(res, 400, { error: 'Geçerli bir e-posta adresi girin.' })
               if (db.prepare('SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? AND u.email = ?').get(workspaceId, email)) return send(res, 409, { error: 'Bu kişi zaten çalışma alanının üyesi.' })
+              if (seatsFull(workspaceSeatUsage(db, workspaceId))) return send(res, 409, { error: fullWorkspaceMessage })
               const token = randomBytes(32).toString('base64url')
               const id = randomBytes(12).toString('hex')
               const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000
@@ -694,7 +781,7 @@ export function createApiHandler() {
           return send(res, 405, { error: 'Bu yöntem desteklenmiyor.' })
         } catch (error) {
           const message = error instanceof Error ? error.message : 'Beklenmeyen sunucu hatası.'
-          const status = message.includes('1 MB') || message.includes('20 MB') ? 413 : message.includes('JSON') ? 400 : 500
+          const status = /\d+ MB/u.test(message) ? 413 : message.includes('JSON') ? 400 : 500
           if (status === 500) console.error('[api]', error)
           return send(res, status, { error: status === 500 ? 'İşlem tamamlanamadı. Lütfen yeniden deneyin.' : message })
         }

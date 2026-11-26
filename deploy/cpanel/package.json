@@ -1,0 +1,8 @@
+{
+  "name": "burkut-gyo",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node app.js"
+  }
+}
